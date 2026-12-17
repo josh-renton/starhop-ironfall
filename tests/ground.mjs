@@ -49,7 +49,6 @@ for(let i=platformCount;i<courses.length;i++){
     const u=x-p.x,v=z-p.z,cos=Math.cos(g.yaw),sin=Math.sin(g.yaw)
     g.stick.x=(u*cos-v*sin)*1.8;g.stick.y=(u*sin+v*cos)*1.8
     if(g.weapon)g.select(0)
-    g.jump()
     g.step(1/60)
     assert.equal(g.pos.y,0)
     assert.ok(!g.out&&!g.delay,c.level.name+' life lost at '+p.toArray())

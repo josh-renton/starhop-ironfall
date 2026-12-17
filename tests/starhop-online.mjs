@@ -516,6 +516,8 @@ const blocked=await a.room(r=>r.gates[0].pads===3)
   const survival=await start('zombies')
   assert.equal(survival.tags,false)
   assert.equal(survival.map,2)
+  move(a,[1,2,16])
+  await frame(f=>racer(f,a.id).pos[1]===2)
   const firstSpawn=await frame(f=>f.swarm.active.length)
   const [i,generation]=firstSpawn.swarm.active[0]
   assert.equal(firstSpawn.swarm.wave,1)

@@ -48,7 +48,7 @@ export function radar(canvas,caption){
     }
     for(const f of c.foes){
       if(f.dead||Math.hypot(f.x-p.x,f.z-p.z)>24)continue
-      if(!blocked(c,{x:p.x,y:1.9,z:p.z},{x:f.x,y:f.y+f.r,z:f.z}))dot(f,'#ff4b3d',.96)
+      if(!blocked(c,{x:p.x,y:p.y+1.9,z:p.z},{x:f.x,y:f.y+f.r,z:f.z}))dot(f,'#ff4b3d',.96)
     }
     if(g.coop)for(const o of g.net?.allies()??[])dot(o,'#69deff',1.21)
     ctx.save()

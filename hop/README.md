@@ -12,7 +12,7 @@ Enemy patrols return during solo courses, Co-op and Race. The first reinforcemen
 
 ### Ground missions in Solo, Co-op and Race
 
-The top row in **Courses** and the multiplayer course picker contains three continuous ground maps. You can walk through every building, shoot through open windows and take cover behind walls or trucks. Jumping and rocket jumps are disabled. Each soldier you eliminate returns three rifle rounds.
+The top row in **Courses** and the multiplayer course picker contains three continuous ground maps. You can walk through every building, shoot through open windows and take cover behind walls or trucks. Jumps, double jumps and rocket jumps are optional. Each soldier you eliminate returns three rifle rounds.
 
 Follow the gold marker on your minimap to eliminate the officer in each sector. In Co-op, stand on separate pads together to unlock the checkpoint. Clear the second checkpoint, defeat the boss and cross the extraction gate. Cyan dots mark teammates. Red dots show nearby enemies in sight.
 
@@ -22,7 +22,7 @@ Pick **Zombies** on the title screen or in a multiplayer room. Walkers, runners 
 
 Everyone has three lives. The team survives until the last player falls. The game saves your best solo wave for each map in this browser. Multiplayer results show the team total and individual kills.
 
-Both **Freight Yard** and **Cold Relay** are available in Zombies and Battle. They have continuous floors and ground-level pickups. Jumping and rocket jumps are disabled. Battle also keeps the original Crucible arena with spring islands.
+Both **Freight Yard** and **Cold Relay** are available in Zombies and Battle. They have continuous floors and ground-level pickups. Jumps, double jumps and rocket jumps are optional. Battle also keeps the original Crucible arena with spring islands.
 
 | Control | Action |
 | --- | --- |

@@ -88,7 +88,7 @@ export const operations=[
 export const doorHalfWidth=(level,d)=>level.operation==='arctic'&&d===24?3.15:2.1
 function architecture(level){
   const solids=[]
-  const add=(style,x,d,w,l,top,bottom=0)=>solids.push({style,x,z:-d,w,l,top,bottom})
+  const add=(style,x,d,w,l,top,bottom=0)=>solids.push({style,x,z:-d,w,l,top,bottom,y:top})
   const width=level.width,length=level.finish+14
   for(const s of [-1,1])add('edge',s*(width/2+.5),length/2-7,1,length,5)
   for(const d of [-7,level.finish+7])add('edge',0,d,width,1,5)

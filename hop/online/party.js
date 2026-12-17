@@ -154,7 +154,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       if(battle||zombies){
         const arena=arenas[room.map]
         $('arenaInfo').querySelector('strong').textContent=arena.name
-        $('arenaInfo').querySelector('span').textContent=room.map?'Ground combat · No jumping':'Spring islands · Double jump'
+        $('arenaInfo').querySelector('span').textContent=room.map?'Ground combat · Jump optional':'Spring islands · Double jump'
         $('arenaInfo').querySelector('i').textContent=zombies?'Z':'FFA'
         for(const [i,b] of [...$('arenaMaps').children].entries()){
           b.hidden=zombies&&!i;b.disabled=!host
@@ -162,7 +162,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
         }
       }
       const c=courses[room.course]
-      text('stageName',courseNumber(room.course)+'  '+c.name+'  ·  '+(c.operation?'Ground · No jumping':c.difficulty))
+      text('stageName',courseNumber(room.course)+'  '+c.name+'  ·  '+(c.operation?'Ground · Jump optional':c.difficulty))
       for(const [i,b] of [...$('stages').children].entries()){
         b.disabled=!host
         b.classList.toggle('selected',i===room.course)
@@ -528,7 +528,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       r.shot=Math.max(0,r.shot-dt*5)
       r.body.userData.animate({time:g.time,dt,speed:s.speed,grounded:s.ground,shot:r.shot,pitch:s.pitch,aim:s.aim,fade})
       labelPoint.copy(r.pos);labelPoint.y+=2.23;labelPoint.project(cam)
-      r.label.hidden=(g.course.operation&&blocked(g.course,cam.position,{x:s.pos[0],y:1.65,z:s.pos[2]}))||(g.battle&&obstructed(g.course.platforms,cam.position.toArray(),[s.pos[0],s.pos[1]+1.65,s.pos[2]]))||labelPoint.z>=1||labelPoint.z<0||Math.abs(labelPoint.x)>.95||Math.abs(labelPoint.y)>.87||d>29||fade<.21
+      r.label.hidden=(g.course.operation&&blocked(g.course,cam.position,{x:s.pos[0],y:s.pos[1]+1.65,z:s.pos[2]}))||(g.battle&&obstructed(g.course.platforms,cam.position.toArray(),[s.pos[0],s.pos[1]+1.65,s.pos[2]]))||labelPoint.z>=1||labelPoint.z<0||Math.abs(labelPoint.x)>.95||Math.abs(labelPoint.y)>.87||d>29||fade<.21
       if(!r.label.hidden){
         r.label.textContent=p.name+(g.coop?'  '+'♥'.repeat(s.heart):g.battle&&s.safeUntil>serverNow()?'  ◈':'')+(s.shield?'  ⛨'+s.shield:'')
         r.label.style.left=(50+labelPoint.x*50)+'%';r.label.style.top=(50-labelPoint.y*50)+'%'
@@ -579,7 +579,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
   for(const [i,c] of courses.entries()){
     const button=document.createElement('button')
     button.dataset.stage=i
-    button.title=c.name+' — '+(c.operation?'Ground · No jumping':c.boss.name)
+    button.title=c.name+' — '+(c.operation?'Ground · Jump optional':c.boss.name)
     if(c.operation)button.classList.add('groundMission')
     button.setAttribute('aria-label',button.title)
     const icon=new Image()

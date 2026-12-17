@@ -110,7 +110,7 @@ export class Game {
     this.yaw-=x;this.pitch=clamp(this.pitch-y,-1.41,1.34)
   }
   jump(){
-    if(this.flat||this.delay||this.won)return
+    if(this.delay||this.won)return
     this.jumpBuffer=.155
   }
   refill(manual=false){
@@ -354,7 +354,6 @@ export class Game {
       // Launch along the sight line so the rocket lands under the reticle.
       this.rockets.push({pos:from.clone(),from:from.clone(),v:dir.clone().multiplyScalar(w.speed),life:w.range/w.speed})
       this.vel.addScaledVector(dir,-1.6)
-      if(this.flat)this.vel.y=0
       return
     }
     if(w.id==='scatter')return this.scatter(from,barrel,w)
@@ -467,7 +466,7 @@ export class Game {
     for(const s of this.shots)if(!s.dead&&s.pos.distanceTo(at)<R&&clear(s.pos)){s.dead=true;this.view.spray(s.pos.x,s.pos.y,s.pos.z,6,pink,.5)}
     // Rocket jump: a blast near your feet throws you up without hurting you.
     const d=Math.hypot(at.x-this.pos.x,at.y-this.pos.y-.9,at.z-this.pos.z)
-    if(d<R&&!this.flat&&!this.delay&&!this.won&&clear(this.pos,.9)){
+    if(d<R&&!this.delay&&!this.won&&clear(this.pos,.9)){
       const push=1-Math.max(0,d-.8)/R
       vec.set(this.pos.x-at.x,0,this.pos.z-at.z)
       if(vec.lengthSq()>.0001)this.vel.addScaledVector(vec.normalize(),5.5*push)
@@ -492,8 +491,8 @@ export class Game {
         f.x+=(f.tx-f.x)*t;f.z+=(f.tz-f.z)*t
       }
       f.flash=Math.max(0,f.flash-dt)
-      if(Math.hypot(f.x-this.pos.x,f.z-this.pos.z)<f.r+.51&&
-        !blocked(c,{x:f.x,y:1,z:f.z},{x:this.pos.x,y:1,z:this.pos.z}))this.hurt()
+      if(this.pos.y<f.r*1.92&&Math.hypot(f.x-this.pos.x,f.z-this.pos.z)<f.r+.51&&
+        !blocked(c,{x:f.x,y:1,z:f.z},{x:this.pos.x,y:this.pos.y+1,z:this.pos.z}))this.hurt()
     }
   }
   patrol(dt){
@@ -567,12 +566,12 @@ export class Game {
     for(const axis of ['x','z']){
       const old=p[axis];p[axis]+=v[axis]*dt
       for(const q of c.platforms){
-        if(q.sunk||q.y<=p.y+.07||p.y<(q.cover?-.4:q.y-2.12)||!inside(p,q))continue
+        if(q.sunk||(!q.edge&&q.y<=p.y+.07)||p.y<(q.cover?-.4:q.y-2.12)||!inside(p,q))continue
         const radius=.21+(axis==='x'?q.w:q.l)*.5
         if(Math.abs(old-q[axis])>=radius-.001){p[axis]=q[axis]+Math.sign(old-q[axis])*(radius+.0001);v[axis]=0}
       }
-      if(c.walls)for(const q of c.walls){
-        if(!inside(p,q))continue
+      if(c.solids)for(const q of c.solids){
+        if(!inside(p,q)||p.y+1.96<=q.bottom||(p.y>=q.top&&q.style!=='edge'))continue
         const radius=.21+(axis==='x'?q.w:q.l)*.5
         if(Math.abs(old-q[axis])>=radius-.001){p[axis]=q[axis]+Math.sign(old-q[axis])*(radius+.0001);v[axis]=0}
       }
@@ -591,6 +590,17 @@ export class Game {
       if(prev>=b.y+.674&&p.y<=b.y+.68&&v.y<=0){
         this.ground=b;p.y=b.y+.68
       }
+    }
+    // Land on cover and roofs, and stop at the undersides of lintels and ceilings.
+    if(c.solids)for(const q of c.solids){
+      if(!inside(p,q))continue
+      if(v.y>0&&prev+1.96<=q.bottom&&p.y+1.96>q.bottom){
+        p.y=q.bottom-1.961;v.y=0
+      }
+      if(v.y<=0&&prev>=q.top&&p.y<=q.top){
+        this.ground=q;p.y=q.top
+      }
+      if(q.top<=p.y&&(!this.below||q.top>this.below.y))this.below=q
     }
     for(const q of c.platforms){
       if(q.sunk||!inside(p,q))continue
@@ -626,7 +636,7 @@ export class Game {
       if(!this.boss||this.boss.dead){this.finish();return}
       if(!this.bossMessage){this.event('notice','Defeat '+this.boss.spec.name+'!',2);this.bossMessage=true}
     }
-    if(p.y<(this.lastFloor??0)-6.7){this.die(true);return}
+    if(p.y<(c.flat?0:this.lastFloor??0)-6.7){this.die(true);return}
     for(const a of c.items){
       const radius=a.p.start||a.p.move?1.27:1.04
       if(a.got&&a.back&&this.time>=a.back){a.got=false;a.back=0}
@@ -635,7 +645,7 @@ export class Game {
       if(a.p.sunk||a.got||a.pending||Math.abs(a.p.z+a.dz-p.z)>radius)continue
       const ax=a.p.x+a.dx,ay=a.p.y+a.h,az=a.p.z+a.dz
       if(Math.hypot(ax-p.x,az-p.z)>radius||p.y>ay+1.3||p.y+2.35<ay)continue
-      if(c.operation&&blocked(c,{x:p.x,y:1,z:p.z},{x:ax,y:ay,z:az}))continue
+      if(c.operation&&blocked(c,{x:p.x,y:p.y+1,z:p.z},{x:ax,y:ay,z:az}))continue
       // In Wi-Fi play the host decides who reached a shared pickup first.
       if(this.net){a.pending=this.time;this.net.item(a);continue}
       this.take(a)

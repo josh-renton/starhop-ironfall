@@ -91,7 +91,7 @@ export function creatureAttack(g,f,dt,distance){
   if(f.soldier){
     f.firing=Math.max(0,(f.firing||0)-dt*6)
     if(distance>28||g.pos.z<f.p.z-13||
-      blocked(g.course,{x:f.x,y:1.45,z:f.z},{x:g.pos.x,y:1.25,z:g.pos.z})){
+      blocked(g.course,{x:f.x,y:1.45,z:f.z},{x:g.pos.x,y:g.pos.y+1.25,z:g.pos.z})){
       f.charge=0;f.cool=Math.max(.63,f.cool);return
     }
     f.cool-=dt;f.charge=clamp(1-f.cool/.53)

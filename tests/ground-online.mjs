@@ -39,8 +39,10 @@ export async function groundRooms(origin){
       a.send('start')
       const {round,start,seed}=await a.read('room',r=>r.phase==='racing')
       const world=generate(course,3,mode,{seed})
-      const move=(client,x,z)=>client.send('move',{round,pos:[x,0,z],heart:3,speed:0,points:0,yaw:0,pitch:0,aim:0,ground:true})
+      const move=(client,x,z,y=0)=>client.send('move',{round,pos:[x,y,z],heart:3,speed:0,points:0,yaw:0,pitch:0,aim:0,ground:y===0})
       await a.read('frame',f=>f.round===round&&f.now>=start)
+      move(a,0,-1,3.6)
+      await b.read('frame',f=>f.round===round&&f.racers.some(r=>r.id===a.id&&!r.ground&&r.pos[1]===3.6))
       // Send milestone positions here. The solo driver exercises movement.
       let turn=0
       async function clear(f){

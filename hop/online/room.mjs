@@ -177,10 +177,12 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
       const {pos,yaw,pitch,speed,aim,heart,points}=m
       if(!point(pos)||![yaw,pitch,speed,aim,heart,points].every(Number.isFinite)||
           Math.abs(pos[0])>50||pos[1]<-22||pos[1]>45||pos[2]>(world.flat?30:25)||pos[2]<world.goal.z-25)return
+      if(world.flat&&pos[1]<-.02)return
       if(world.operation){
-        if(Math.abs(pos[0])>world.level.width/2||pos[2]>6.5||pos[2]<world.goal.z-6.5||Math.abs(pos[1])>.02)return
-        if(world.walls.some(b=>Math.abs(pos[0]-b.x)<b.w/2&&Math.abs(pos[2]-b.z)<b.l/2))return
-      }else if(world.flat&&(Math.abs(pos[0])>24||Math.abs(pos[2])>29||Math.abs(pos[1])>.02))return
+        if(Math.abs(pos[0])>world.level.width/2||pos[2]>6.5||pos[2]<world.goal.z-6.5)return
+        if(world.solids.some(b=>pos[1]<b.top-.01&&pos[1]+1.95>b.bottom&&
+          Math.abs(pos[0]-b.x)<b.w/2&&Math.abs(pos[2]-b.z)<b.l/2))return
+      }else if(world.flat&&(Math.abs(pos[0])>24||Math.abs(pos[2])>29))return
       if(world.gates.some(g=>(g.guard.hp>0||(coop&&!g.linked))&&pos[2]<g.p.z-2.15))return
       p.lastMove=now
       p.state={pos,yaw:yaw%6.28318530718,pitch:Math.max(-1.5,Math.min(1.5,pitch)),

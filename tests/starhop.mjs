@@ -561,18 +561,40 @@ for (const mode of ['solo','coop','race']) {
   assert.ok(guard.dead&&c.boss.dead)
 }
 
+// Every spawn uses the same jump impulses and permits exactly one midair boost.
+function checkJumps(){
+  game.active=true
+  game.jump()
+  for(let i=0;i<secondJump;i++)frame()
+  assert.ok(game.pos.y>2&&!game.ground)
+  game.jump()
+  for(let i=0;i<secondJump;i++)frame()
+  assert.ok(game.pos.y>3.75&&!game.spare)
+  game.jump()
+  frame()
+  assert.ok(game.vel.y<0,'third jump should not launch')
+  for(let i=0;i<hz;i++)frame()
+  assert.ok(game.ground&&game.spare)
+}
+for(const index of courses.keys()){
+  start(index)
+  checkJumps()
+}
+game.load(0,false,'battle')
+checkJumps()
 for(const map of [1,2]){
   for(const mode of ['battle','zombies']){
     game.load(0,false,mode,1,1,{map})
-    game.active=true
-    game.jump()
+    checkJumps()
     game.stock.rocket=2;game.weapon=3;game.pitch=-1.4
     game.fire()
-    for(let i=0;i<hz;i++){frame();assert.equal(game.pos.y,0)}
+    for(let i=0;i<hz/2;i++)frame()
+    assert.ok(game.pos.y>3,'rocket jump disabled')
     assert.ok(game.course.platforms.every(p=>!p.spring))
     for(const a of game.course.items)assert.ok(!game.course.platforms.some(p=>p.cover&&
       Math.abs(p.x-a.dx)<p.w/2+.25&&Math.abs(p.z-a.dz)<p.l/2+.25),'unreachable pickup')
   }
+  game.load(0,false,'zombies',1,1,{map});game.active=true
   const c=game.course
   game.heart=1;game.reserve=0
   for(let i=0;i<16*hz&&game.wave===1;i++){

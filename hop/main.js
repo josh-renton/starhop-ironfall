@@ -78,7 +78,6 @@ function load(index,autostart=false,bossOnly=false,mode='solo',players=1,side=1,
   label('level',game.zombies?'WAVE 1':game.battle?'FFA':courseNumber(index)+(game.tier?'  ·  THREAT '+(game.tier+1):''))
   $('hud').classList.toggle('battle',game.battle)
   $('radar').hidden=!game.course.operation
-  $('touchJump').hidden=$('keys').hidden=game.flat
   $('track').hidden=bossOnly||game.battle||game.zombies
   $('score').hidden=bossOnly||game.battle
   $('loot').hidden=bossOnly||game.battle||game.zombies
@@ -161,10 +160,10 @@ function help(){
   const bindings=mobile.matches?[['Stick','Move'],['Swipe','Look'],['Arrows','Jump twice'],['Trigger','Hold to fire'],['Sight','Toggle aim'],['R','Reload'],['⇄','Switch weapon']]:
     [['WASD','Move'],['Mouse','Look'],['Space','Jump twice'],['Shift','Sprint'],['Left click','Fire'],['Right click','Aim'],['R','Reload'],['1–4','Weapons'],['Wheel','Next weapon'],['Q','Last weapon'],['Esc','Pause'],['F','Fire'],['C','Aim'],['M','Sound'],['X','Face forward']]
   show('help',`<small>Ironfall &nbsp; / &nbsp; Field manual</small><h1 id="heading">Controls</h1>
-    <div class="ctrl">${bindings.filter(([,v])=>!game.flat||v!=='Jump twice').map(([k,v])=>'<span><kbd>'+k+'</kbd>'+v+'</span>').join('')}</div>
+    <div class="ctrl">${bindings.map(([k,v])=>'<span><kbd>'+k+'</kbd>'+v+'</span>').join('')}</div>
     ${mobile.matches?'':'<p>If your pointer stays free, drag to look or use the arrow keys.</p>'}
     <p>Three hearts per life. Falling or losing all your hearts costs a life. Each course starts with three lives.</p>
-    ${game.course.operation?'<p>Follow the gold marker to each officer. Head to the gate once the officer falls. In Co-op, hold separate pads together and take turns shooting shield nodes. Each elimination returns three rifle rounds.</p>':game.flat?'<p>Stay on the ground and sprint around cover. Look for weapons and armor on the marked pads.</p>':`<p>${game.battle?'In the Crucible, use the cover and spring islands to flank your rivals. Up to four fight at once; the last soldier standing wins.':'Kill each keeper marked with a gold key to unlock its checkpoint.'}</p>
+    ${game.course.operation?'<p>Follow the gold marker to each officer. Head to the gate once the officer falls. In Co-op, hold separate pads together and take turns shooting shield nodes. Each elimination returns three rifle rounds.</p>':game.flat?'<p>Jump onto cover or sprint around it. Look for weapons and armor on the marked pads.</p>':`<p>${game.battle?'In the Crucible, use the cover and spring islands to flank your rivals. Up to four fight at once; the last soldier standing wins.':'Kill each keeper marked with a gold key to unlock its checkpoint.'}</p>
     ${game.coop?'<p>Stand on both pads together. Shoot your partner to heal one heart every five seconds. Take turns breaking shield crystals. Everyone must reach extraction.</p>':''}
     <p>Jump again in midair for extra distance. Red springs launch you automatically. The teal gate restores your hearts and saves your place for this run.</p>
     <p>Hold fire to keep shooting. Shoot down enemy projectiles before they hit you. Hit a supply crate for three scrap and a heart. Chain three kills for six seconds of Adrenaline: rapid fire with no reloads.</p>
@@ -191,7 +190,7 @@ function choose(bosses=game.bossOnly){
       const r=prefs.results[i],time=bosses?prefs.bossTimes[i]:r?.best
       const record=time?(bosses?'Best '+clock(time)+'.'+num(Math.floor(time*100)%100):clock(time)+' · '+r.gems+'/3 crystals'):''
       return `<button class="courseBtn${c.operation?' groundMission':''}" data-act="level" data-level="${i}" style="--tone:${tones[i]}">
-        <span class="badge">${courseNumber(i)}</span><span class="difficulty">${c.operation?'Ground · No jumping':c.difficulty}</span>
+        <span class="badge">${courseNumber(i)}</span><span class="difficulty">${c.operation?'Ground · Jump optional':c.difficulty}</span>
         <strong>${bosses?c.boss.name:c.name}</strong>
         <span class="subtitle">${bosses?c.name:c.detail??c.boss.name}</span>
         <span class="best">${record}</span><img src="${streets[c.operation]??portraits[c.boss.kind]}" alt="">
@@ -272,7 +271,7 @@ function targetHint(g){
     const x=f.x-g.pos.x,z=f.z-g.pos.z,along=-si*x-co*z
     if(along<.3||along>31)continue
     const error=Math.hypot(x*co-z*si,f.y+f.r-g.pos.y-1.95-along*up)/(along+3)
-    if(error<best&&(!g.flat||!blocked(g.course,{x:g.pos.x,y:1.95,z:g.pos.z},{x:f.x,y:f.y+f.r,z:f.z}))){best=error;target=f}
+    if(error<best&&(!g.flat||!blocked(g.course,{x:g.pos.x,y:g.pos.y+1.95,z:g.pos.z},{x:f.x,y:f.y+f.r,z:f.z}))){best=error;target=f}
   }
   if(!target)return ''
   return (target.keeper&&!target.soldier?'Keeper · ':'')+target.name+'   '+target.hp+'/'+target.max+'   ·   '+(target.closed?'Shielded':target.tip)
@@ -345,7 +344,7 @@ function hud(g){
   if(g.active&&!won&&!g.delay){
     if(!g.weapon&&g.reload)tip='Reloading…'
     else if(!g.weapon&&g.ammo<=5)tip='R   Reload'
-    else if(g.swap>.05&&g.weapon)tip=g.flat&&g.weapon===3?'Rocket Launcher · Splash damage':WEAPONS[g.weapon].tip
+    else if(g.swap>.05&&g.weapon)tip=WEAPONS[g.weapon].tip
     else if(g.iceTime>0)tip='Chilled • Movement slowed'
     else if(g.hazardHint)tip=g.hazardHint
     else if(boss.mask&&!$('boss').hidden&&boss.alert)tip=g.net?.shieldTurn()?'Partner’s turn':'Shoot the blue crystals'
