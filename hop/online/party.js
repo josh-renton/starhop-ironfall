@@ -1,6 +1,9 @@
-import {MODES,VERSION,arenaTheme,obstructed} from '../rules.js'
+import {MODES,VERSION,obstructed} from '../rules.js'
 import {Vector3,Mesh,SphereGeometry,MeshPhongMaterial} from 'three'
 import {createRacer} from '../racer.js'
+import {blocked} from '../solids.js'
+import {arenas,syncSwarm} from '../survival.js'
+import {deployPatrol} from '../creatures.js'
 import {courses,courseNumber} from '../levels.js'
 import {portraits} from '../portraits.js'
 
@@ -39,10 +42,11 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     lost:fall=>send('lost',{fall,lives:g.lives}),
     shieldTurn:()=>g.coop&&room.turn===me&&room.players.length>1,
     alone:()=>room.players.length===1,
-    damage:(foe,stomp,orb,power=1)=>send('damage',{i:g.course.foes.indexOf(foe),stomp,orb,power}),
+    damage:(foe,stomp,orb,power=1)=>send('damage',{i:g.course.foes.indexOf(foe),generation:foe.generation,stomp,orb,power}),
     item:a=>send('item',{i:g.course.items.indexOf(a)}),
     block:b=>send('block',{i:g.course.blocks.indexOf(b)}),
     blast:(from,to,target,power=1,kind='bubble')=>send('blast',{from:from.toArray(),to:to.toArray(),target,power,kind}),
+    allies:()=>runners.filter(r=>r.body.visible&&r.player!==me).map(r=>r.pos),
     targets(){
       if(g.coop){
         if(healUntil>serverNow())return []
@@ -95,7 +99,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
   }
   function paintRoom(){
     const joined=!!player(me),ended=room.phase==='results',after=ended||room.phase==='racing'
-    const coop=room.mode==='coop',battle=room.mode==='battle',race=room.mode==='race'
+    const coop=room.mode==='coop',battle=room.mode==='battle',race=room.mode==='race',zombies=room.mode==='zombies'
     const capacity=4
     $('enter').hidden=joined;$('waiting').hidden=!joined
     $('lobby').classList.toggle('joined',joined)
@@ -114,7 +118,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       $('join').disabled=!online||joining||racing||full
       $('create').disabled=!online||joining
       info=invited?(racing?'This round is under way. The Join button wakes up when it ends.':
-        MODES[room.mode]+'   ·   '+room.players.length+' of '+capacity+' spots filled'):'Play alone or with up to 3 friends   ·   9 courses'
+        MODES[room.mode]+'   ·   '+room.players.length+' of '+capacity+' spots filled'):'Play alone or with up to 3 friends   ·   '+courses.length+' courses'
       text('roomHeading',invited?(nameOf(room.players.find(p=>p.id===room.host))+'’s squad'):'Squad up')
       text('caption',invited&&room.players.length?room.players.map(p=>p.name).join('  ·  '):
         'Rooms are private. Create one, then send its invite link to the friends you want in.')
@@ -126,8 +130,8 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       const list=after&&race?ordered():room.players
       let title=MODES[room.mode]+'  ·  '+list.length+'/'+capacity
       if(ended){
-        if(coop)title=!r.win?'Team game over':room.course===courses.length-1?'Citadel taken!':'Sector clear!'
-        else title=battle?(r.winner===me?'You win!':'You lost'):r.win?'Race results':'Game over'
+        if(coop)title=!r.win?'Team game over':room.course===courses.length-1?'District secured!':'Sector clear!'
+        else title=zombies?'Overrun · Wave '+r.wave:battle?(r.winner===me?'You win!':'You lost'):r.win?'Race results':'Game over'
       }else if(after)title=mine.lives===0?'Out of lives':coop?'At the gate':'Finish order'
       text('roomTitle',title)
       $('slots').replaceChildren()
@@ -137,7 +141,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
         row.innerHTML=(after&&race?'<span>'+(index+1)+'.</span>':'')+suit(p.id)+'<b></b><small></small>'
         row.querySelector('b').textContent=p.name+(me===p.id?' (you)':'')
         row.querySelector('small').textContent=!p.connected?'Rejoining…':!after?room.host===p.id?'Host':'Ready':
-          !p.lives?'Out':battle?p.lives+(p.lives===1?' life':' lives'):p.finish!==null?timeText(p.finish):
+          zombies?p.kills+' kills':!p.lives?'Out':battle?p.lives+(p.lives===1?' life':' lives'):p.finish!==null?timeText(p.finish):
           ended?'DNF':coop?'On course':'Racing'
         $('slots').append(row)
       }
@@ -145,10 +149,20 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
         b.disabled=!host
         b.setAttribute('aria-pressed',String(b.dataset.mode===room.mode))
       }
-      $('stageName').hidden=$('stages').hidden=battle
-      $('arenaInfo').hidden=!battle
+      $('stageName').hidden=$('stages').hidden=battle||zombies
+      $('arenaInfo').hidden=$('arenaMaps').hidden=!battle&&!zombies
+      if(battle||zombies){
+        const arena=arenas[room.map]
+        $('arenaInfo').querySelector('strong').textContent=arena.name
+        $('arenaInfo').querySelector('span').textContent=room.map?'Ground combat · No jumping':'Spring islands · Double jump'
+        $('arenaInfo').querySelector('i').textContent=zombies?'Z':'FFA'
+        for(const [i,b] of [...$('arenaMaps').children].entries()){
+          b.hidden=zombies&&!i;b.disabled=!host
+          b.setAttribute('aria-pressed',String(i===room.map))
+        }
+      }
       const c=courses[room.course]
-      text('stageName',courseNumber(room.course)+'  '+c.name+'  ·  '+c.difficulty)
+      text('stageName',courseNumber(room.course)+'  '+c.name+'  ·  '+(c.operation?'Ground · No jumping':c.difficulty))
       for(const [i,b] of [...$('stages').children].entries()){
         b.disabled=!host
         b.classList.toggle('selected',i===room.course)
@@ -163,17 +177,17 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       $('startRace').disabled=!online||!host||((!after||ended&&!race)&&!canStart)
       if(after){
         $('returnRoom').hidden=!host||!ended||race
-        const action=race?'Back to lobby':battle?'Rematch':r?.win?
+        const action=race?'Back to lobby':zombies?'Restart waves':battle?'Rematch':r?.win?
           (room.course===courses.length-1?'Play from the start':'Next · '+courses[room.course+1].name):'Retry course'
         text('startRace',!host?'Waiting for host':ended?action:'End for all')
         if(ended){
           if(coop)info=r.win?c.name+'  ·  '+list.reduce((n,p)=>n+p.helps,0)+' team heals':
             (player(r.failed)?player(r.failed).name+' ran out of lives.':'A teammate left the game.')
-          else info=r.win?nameOf(player(r.winner))+' wins!':'No one reached the finish.'
-        }else info=mine.lives===0?(battle?'The others are still fighting.':'The remaining players are still racing.'):coop?'Waiting for everyone to reach the finish.':'Your time  ·  '+timeText(mine.finish)
+          else info=zombies?r.kills+' team kills on '+arenas[room.map].name:r.win?nameOf(player(r.winner))+' wins!':'No one reached the finish.'
+        }else info=mine.lives===0?(battle||zombies?'The others are still fighting.':'The remaining players are still racing.'):coop?'Waiting for everyone to reach the finish.':'Your time  ·  '+timeText(mine.finish)
       }else{
-        text('startRace',host?(canStart?battle?'Start battle':solo?(coop?'Play solo':'Solo time trial'):coop?'Start co-op':'Start race':'Waiting for an opponent'):'Waiting for host')
-        info=host&&!canStart?'Send the invite link to up to three friends to battle.':
+        text('startRace',host?(canStart?zombies?'Start survival':battle?'Start battle':solo?(coop?'Play solo':'Solo time trial'):coop?'Start co-op':'Start race':'Waiting for an opponent'):'Waiting for host')
+        info=zombies?'Hold off the horde. Three lives each. Survive together until the last player falls.':host&&!canStart?'Send the invite link to up to three friends to battle.':
           solo?'Play now, or send the invite link. Friends can join between rounds.':
           coop?'Everyone must reach the finish.':battle?'Three lives each. Last soldier standing wins.':c.name+'  ·  '+(room.tags?'Friendly fire on':'Friendly fire off')
       }
@@ -189,10 +203,11 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     // A co-op team that cleared the last course brings its weapons along.
     const carry=m.mode==='coop'&&kit&&m.round===kit.round+1&&m.tier===kit.tier+1?kit:null
     kit=null
-    load(m.mode==='battle'?arenaTheme:m.course,false,false,m.mode,m.players.length,p.side,{seed:m.seed,tier:m.tier,carry})
+    load(m.mode==='battle'||m.mode==='zombies'?arenas[m.map].theme:m.course,false,false,m.mode,m.players.length,p.side,{seed:m.seed,tier:m.tier,map:m.map,carry})
+    if(m.swarm)g.wave=m.swarm.wave
     makeRunners()
     g.net=app;g.time=Math.max(.01,(serverNow()-m.start)/1000+4)
-    if(!g.battle){
+    if(!g.battle&&!g.zombies){
       g.pos.x=[-.94,.94,-2.45,2.45][me]
       g.pos.z=[.94,.94,1.2,1.2][me]
     }
@@ -207,7 +222,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       if(p.check)g.reset()
       g.score=restore.points
       if(restore.heart>0)g.heart=restore.heart
-      if(g.battle&&restore.heart>0&&restore.pos[1]>=0){
+      if((g.battle||g.zombies)&&restore.heart>0&&restore.pos[1]>=0){
         g.pos.fromArray(restore.pos);g.yaw=restore.yaw;g.pitch=restore.pitch
       }
       if(p.ready>serverNow())g.delay=(p.ready-serverNow())/1000
@@ -237,6 +252,10 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
         }
         Object.assign(local,gate)
       })
+      if(m.swarm){syncSwarm(g.course,m.swarm);g.pops=mine.kills}
+      for(const data of m.patrols||[]){
+        if(g.course.foes[data[0]].generation!==data[4])deployPatrol(g.course,data)
+      }
       for(const [i,hp] of m.hp.entries()){
         const f=g.course.foes[i];f.hp=hp;f.dead=hp===0
       }
@@ -260,6 +279,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
   function updateFrame(m){
     if(!app.racing||m.round!==current)return
     if(m.type==='frame'){
+      if(m.swarm)syncSwarm(g.course,m.swarm)
       lastFrames=m.racers
       for(const s of m.racers)if(s.id!==me)runners[s.id].data=s
     }else if(m.type==='blast'){
@@ -295,7 +315,10 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
           feedback('points',g.battle?(g.popped?'KILL!':'HIT'):'+25  TAG')
         }
       }
+    }else if(m.type==='patrol'){
+      deployPatrol(g.course,m.data)
     }else if(m.type==='damage'){
+      if(g.course.foes[m.i].generation!==m.generation)return
       room.turn=m.turn
       g.damage(g.course.foes[m.i],m.stomp,{hp:m.hp,mine:m.id===me,stage:m.stage,mask:m.mask,orb:m.orb})
     }else if(m.type==='block')g.bonus(g.course.blocks[m.i],{mine:m.id===me})
@@ -505,7 +528,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       r.shot=Math.max(0,r.shot-dt*5)
       r.body.userData.animate({time:g.time,dt,speed:s.speed,grounded:s.ground,shot:r.shot,pitch:s.pitch,aim:s.aim,fade})
       labelPoint.copy(r.pos);labelPoint.y+=2.23;labelPoint.project(cam)
-      r.label.hidden=(g.battle&&obstructed(g.course.platforms,cam.position.toArray(),[s.pos[0],s.pos[1]+1.65,s.pos[2]]))||labelPoint.z>=1||labelPoint.z<0||Math.abs(labelPoint.x)>.95||Math.abs(labelPoint.y)>.87||d>29||fade<.21
+      r.label.hidden=(g.course.operation&&blocked(g.course,cam.position,{x:s.pos[0],y:1.65,z:s.pos[2]}))||(g.battle&&obstructed(g.course.platforms,cam.position.toArray(),[s.pos[0],s.pos[1]+1.65,s.pos[2]]))||labelPoint.z>=1||labelPoint.z<0||Math.abs(labelPoint.x)>.95||Math.abs(labelPoint.y)>.87||d>29||fade<.21
       if(!r.label.hidden){
         r.label.textContent=p.name+(g.coop?'  '+'♥'.repeat(s.heart):g.battle&&s.safeUntil>serverNow()?'  ◈':'')+(s.shield?'  ⛨'+s.shield:'')
         r.label.style.left=(50+labelPoint.x*50)+'%';r.label.style.top=(50-labelPoint.y*50)+'%'
@@ -547,10 +570,17 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     else{sound.unlock();send('start')}
   }
   $('tags').onclick=()=>send('select',{tags:!room.tags})
+  for(const [map,a] of arenas.entries()){
+    const b=document.createElement('button')
+    b.dataset.map=map;b.textContent=a.name
+    b.onclick=()=>send('select',{map})
+    $('arenaMaps').append(b)
+  }
   for(const [i,c] of courses.entries()){
     const button=document.createElement('button')
     button.dataset.stage=i
-    button.title=c.name+' — '+c.boss.name
+    button.title=c.name+' — '+(c.operation?'Ground · No jumping':c.boss.name)
+    if(c.operation)button.classList.add('groundMission')
     button.setAttribute('aria-label',button.title)
     const icon=new Image()
     icon.src=portraits[c.boss.kind];icon.alt=''

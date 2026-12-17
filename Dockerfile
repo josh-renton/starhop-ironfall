@@ -16,7 +16,7 @@ FROM node:22-alpine
 WORKDIR /app
 COPY hop/online/package.json hop/online/package-lock.json hop/online/
 RUN npm ci --omit=dev --no-audit --no-fund --prefix hop/online && npm cache clean --force
-COPY hop/rules.js hop/levels.js hop/creatures.js hop/expansion.js hop/arsenal.js hop/duel.js hop/
+COPY hop/rules.js hop/levels.js hop/creatures.js hop/expansion.js hop/arsenal.js hop/duel.js hop/survival.js hop/solids.js hop/obstacles.js hop/operations.js hop/
 COPY hop/online/server.mjs hop/online/room.mjs hop/online/
 COPY --from=page /app/Starhop.html ./
 ENV NODE_ENV=production PORT=8080 TRUST_PROXY=1

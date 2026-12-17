@@ -2,11 +2,16 @@
 // Every room is private for now: the only way in is its invite link.
 // The server routes each socket's messages to the room it joined or is viewing.
 import {randomBytes} from 'node:crypto'
-import {LIVES,MODES,SIDES,spawnPoint,onPad,obstructed} from '../rules.js'
+import {LIVES,MODES,SIDES,spawnPoint,onPad} from '../rules.js'
 import {SHIELD,RESPAWN,WEAPONS} from '../arsenal.js'
-import {strike} from '../duel.js'
+import {platforms} from '../obstacles.js'
+import {reinforce,creaturePose} from '../creatures.js'
+import {blocked} from '../solids.js'
+import {arenas,advance,deployment,swarmFrame} from '../survival.js'
+import {strike,bossPose} from '../duel.js'
 import {generate,courses,newSeed} from '../levels.js'
 
+const vector=([x,y,z],height=0)=>({x,y:y+height,z})
 const point=a=>Array.isArray(a)&&a.length===3&&a.every(n=>Number.isFinite(n)&&Math.abs(n)<350)
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])
 const send=(ws,data)=>{if(ws?.readyState===1)ws.send(JSON.stringify(data))}
@@ -16,7 +21,7 @@ const safeName=(name,id)=>{
 }
 const spawn=id=>[[-.94,0,.94],[.94,0,.94],[-2.45,0,1.2],[2.45,0,1.2]][id]
 function initPlayer(p){
-  p.lives=LIVES;p.ready=p.helps=p.healUntil=p.lastMove=0;p.side=1
+  p.kills=0;p.lives=LIVES;p.ready=p.helps=p.healUntil=p.lastMove=0;p.side=1
   p.finish=null;p.check=false;p.post=0;p.lastBlast=0;p.tagUntil=0
   p.state={pos:spawn(p.id),yaw:0,pitch:0,speed:0,ground:true,aim:0,heart:3,points:0,down:false,shield:0,weapon:0}
 }
@@ -24,7 +29,7 @@ function initPlayer(p){
 export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
   let round=0,course=0,phase='lobby',leader=null,start=0,end=0,world=null,tags=true
   // seed reshapes each round's map for everyone; tier rises with each co-op clear.
-  let mode='coop',result=null,turn=null,seed=0,tier=0
+  let map=0,lastTick=0,mode='coop',result=null,turn=null,seed=0,tier=0
   const players=new Map()
   const current=()=>[...players.values()]
   const live=()=>current().filter(p=>p.ws)
@@ -40,11 +45,13 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
     }
   }
   function room(){
-    return {type:'room',code,visibility,course,seed,tier,mode,phase,round,start,end,result,turn,tags:mode==='race'?tags:mode==='battle',host:leader,now:Date.now(),
+    return {type:'room',code,visibility,course,map,seed,tier,mode,phase,round,start,end,result,turn,tags:mode==='race'?tags:mode==='battle',host:leader,now:Date.now(),
       players:current().map(p=>({id:p.id,name:p.name,connected:!!p.ws,finish:p.finish,check:p.check,post:p.post,
-        side:p.side,lives:p.lives,heart:p.state.heart,ready:p.ready,helps:p.helps})),
+        side:p.side,lives:p.lives,heart:p.state.heart,ready:p.ready,helps:p.helps,kills:p.kills})),
       gates:world?.gates.map(g=>({linked:g.linked,pads:g.pads})),
       boss:world?{stage:world.boss.stage,mask:world.boss.mask,max:world.boss.max}:null,
+      swarm:world?.horde?swarmFrame(world):undefined,
+      patrols:world&&!world.horde?world.foes.flatMap((f,i)=>f.generation?[[i,f.p.i,f.dx,f.dz,f.generation]]:[]):undefined,
       hp:world?.foes.map(f=>f.hp),used:world?.blocks.map(b=>!!b.used),
       // 0 = waiting to be collected, -1 = gone for good, otherwise the race-clock respawn time.
       items:world?.items.map(a=>a.got?(a.back||-1):0)}
@@ -58,12 +65,12 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
     round++;phase='racing';start=Date.now()+3850;end=0;turn=result=null
     seed=mode==='battle'?0:newSeed()
     if(mode!=='coop')tier=0
-    world=generate(course,players.size,mode,{seed,tier})
+    world=generate(course,players.size,mode,{seed,tier,map});lastTick=start
     for(const [i,p] of current().entries()){
       initPlayer(p)
-      if(mode==='battle'){
+      if(mode==='battle'||world.horde){
         p.side=SIDES[i]
-        const {x,y,z,yaw}=spawnPoint(p.side)
+        const {x,y,z,yaw}=world.flat?deployment(p.side,!!world.horde):spawnPoint(p.side)
         Object.assign(p.state,{pos:[x,y,z],yaw})
         p.tagUntil=start+1200
       }
@@ -73,7 +80,10 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
   function endCheck(){
     if(phase!=='racing')return false
     const team=current(),standing=team.filter(p=>p.lives>0)
-    if(mode==='battle'){
+    if(world.horde){
+      if(standing.length)return false
+      result={win:false,wave:world.horde.wave,kills:world.horde.kills}
+    }else if(mode==='battle'){
       if(standing.length>1)return false
       result={winner:standing[0]?.id,win:true}
     }else if(mode==='coop'){
@@ -141,6 +151,8 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
     if(p.id===leader){
       if(m.type==='select'&&phase==='lobby'){
         if(typeof m.mode==='string'&&Object.hasOwn(MODES,m.mode))mode=m.mode
+        if(Number.isInteger(m.map)&&arenas[m.map])map=m.map
+        if(mode==='zombies'&&!map)map=1
         if(Number.isInteger(m.course)&&courses[m.course])course=m.course
         tier=0
         if(typeof m.tags==='boolean')tags=m.tags
@@ -164,7 +176,11 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
     if(m.type==='move'){
       const {pos,yaw,pitch,speed,aim,heart,points}=m
       if(!point(pos)||![yaw,pitch,speed,aim,heart,points].every(Number.isFinite)||
-          Math.abs(pos[0])>50||pos[1]<-22||pos[1]>45||pos[2]>25||pos[2]<world.goal.z-25)return
+          Math.abs(pos[0])>50||pos[1]<-22||pos[1]>45||pos[2]>(world.flat?30:25)||pos[2]<world.goal.z-25)return
+      if(world.operation){
+        if(Math.abs(pos[0])>world.level.width/2||pos[2]>6.5||pos[2]<world.goal.z-6.5||Math.abs(pos[1])>.02)return
+        if(world.walls.some(b=>Math.abs(pos[0]-b.x)<b.w/2&&Math.abs(pos[2]-b.z)<b.l/2))return
+      }else if(world.flat&&(Math.abs(pos[0])>24||Math.abs(pos[2])>29||Math.abs(pos[1])>.02))return
       if(world.gates.some(g=>(g.guard.hp>0||(coop&&!g.linked))&&pos[2]<g.p.z-2.15))return
       p.lastMove=now
       p.state={pos,yaw:yaw%6.28318530718,pitch:Math.max(-1.5,Math.min(1.5,pitch)),
@@ -173,13 +189,13 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
         // In battle the host owns shields. Elsewhere they only decorate teammates.
         shield:battle?(state.down&&!m.down?0:state.shield):Math.min(SHIELD,Math.max(0,Math.round(m.shield)||0)),
         weapon:WEAPONS[m.weapon]?m.weapon:0}
-      if(battle)return
+      if(battle||world.horde)return
       if(!p.check&&Math.abs(pos[2]-world.checkpoint.z)<6.5&&Math.abs(pos[0]-world.checkpoint.x)<6)p.check=true
       if(p.check&&m.ground)for(const q of world.platforms){
         if((q.check||q.end)&&p.post<q.i&&Math.abs(pos[0]-q.x)<q.w/2+.3&&
            Math.abs(pos[2]-q.z)<q.l/2+.3&&Math.abs(pos[1]-q.y)<.4)p.post=q.i
       }
-    }else if(m.type==='finish'&&!battle){
+    }else if(m.type==='finish'&&!battle&&!world.horde){
       const gate=world.goal
       if(!p.check||Math.abs(state.pos[0]-gate.x)>3||Math.abs(state.pos[2]-gate.z)>1.7||
          Math.abs(state.pos[1]-gate.y)>4.2||world.boss.hp>0||world.gates.some(g=>g.guard.hp||(coop&&!g.linked)))return
@@ -206,11 +222,13 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
       if(!point(m.from)||!point(m.to)||dist(m.from,state.pos)>(kind==='rocket'?32:5)||dist(m.from,m.to)>48||now-p.lastBlast<58)return
       p.lastBlast=now
       const other=players.get(m.target)
-      const contact=other&&other!==p&&other.ws&&other.lives&&other.finish===null&&!other.state.down&&
+      const contact=!world.horde&&other&&other!==p&&other.ws&&other.lives&&other.finish===null&&!other.state.down&&
         other.ready<=now&&dist(other.state.pos,m.to)<(kind==='rocket'?3.9:3.1)
-      const heal=coop&&contact&&other.state.heart<3&&p.healUntil<=now
-      const hit=!coop&&contact&&(battle||tags)&&other.tagUntil<now&&
-        (battle?!obstructed(world.platforms,m.from,m.to):now-start>2500)
+      const clear=contact&&!blocked(world,kind==='rocket'?vector(m.from):vector(state.pos,1.95),
+        kind==='rocket'?vector(m.to):vector(other.state.pos,1.35))&&
+        (kind!=='rocket'||!blocked(world,vector(m.to),vector(other.state.pos,1)))
+      const heal=coop&&clear&&other.state.heart<3&&p.healUntil<=now
+      const hit=!coop&&clear&&(battle||tags&&now-start>2500)&&other.tagUntil<now
       if(heal){other.state.heart++;p.healUntil=now+5000;p.helps++}
       let absorbed=false
       if(hit){
@@ -223,13 +241,25 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
       if(battle&&hit&&other.state.heart<=0)lose(other,now)
     }else if(!battle&&m.type==='damage'&&Number.isInteger(m.i)){
       const f=world.foes[m.i]
-      if(!f||dist([f.x,f.y,f.z],state.pos)>(f.spec?(m.stomp?10:29):(m.stomp?10:49)))return
+      if(!f||f.generation!==m.generation)return
       const orb=Number.isInteger(m.orb)?m.orb:-1
+      if(!world.horde){
+        const time=4+(now-start)/1000
+        if(f.spec)bossPose({time,pos:vector(state.pos),heat:course+.4*tier},f)
+        else creaturePose(f,time)
+      }
+      const target=f.spec&&orb>=0&&orb<=2?f.orbs[orb]:{x:f.x,y:f.y+f.r,z:f.z}
+      if(!m.stomp&&blocked(world,vector(state.pos,1.95),target))return
+      if(dist([f.x,f.y,f.z],state.pos)>(f.spec?(m.stomp?10:29):(m.stomp?10:49)))return
       if(coop&&orb>=0&&turn===p.id&&players.size>1)return
       if(f.spec&&world.gates.some(g=>g.guard.hp||(coop&&!g.linked)))return
       if(!strike(f,!!m.stomp,orb,Math.max(1,Math.min(5,Math.floor(m.power)||1))))return
       if(coop&&orb>=0)turn=f.mask?p.id:null
-      broadcast({type:'damage',i:m.i,stomp:!!m.stomp,id:p.id,hp:f.hp,stage:f.stage,mask:f.mask,orb,turn,round},true)
+      if(!f.hp){
+        f.dead=true;p.kills++
+        if(world.horde)world.horde.kills++
+      }
+      broadcast({type:'damage',generation:f.generation,i:m.i,stomp:!!m.stomp,id:p.id,hp:f.hp,stage:f.stage,mask:f.mask,orb,turn,round},true)
     }else if(m.type==='block'&&Number.isInteger(m.i)){
       const b=world.blocks[m.i]
       if(!b||b.used||dist([b.x,b.y,b.z],state.pos)>46)return
@@ -253,8 +283,20 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
   function tick(){
     if(phase!=='racing')return
     if(endCheck()){emit();return}
-    checkPads(Date.now())
-    broadcast({type:'frame',round,now:Date.now(),racers:live().map(p=>({id:p.id,...p.state,lives:p.lives,safeUntil:p.tagUntil}))},true)
+    const now=Date.now()
+    checkPads(now)
+    if(now>lastTick&&!world.battle){
+      const team=live().filter(p=>p.lives&&!p.state.down&&p.finish===null).map(p=>vector(p.state.pos))
+      if(world.horde)advance(world,Math.min(.12,(now-lastTick)/1000),team)
+      else{
+        // Match the moving platforms and timed shutters seen by the clients.
+        platforms({course:world,time:4+(now-start)/1000,pos:team[0]||{x:0,z:0}},0)
+        const data=reinforce(world,(now-start)/1000,team)
+        if(data)broadcast({type:'patrol',round,data},true)
+      }
+      lastTick=now
+    }
+    broadcast({type:'frame',round,now,swarm:world.horde?swarmFrame(world):undefined,racers:live().map(p=>({id:p.id,...p.state,lives:p.lives,safeUntil:p.tagUntil}))},true)
   }
   function close(){
     for(const p of players.values())clearTimeout(p.expire)

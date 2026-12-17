@@ -5,7 +5,7 @@ import {readFile,writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 const here=new URL('./',import.meta.url)
 const read=(name,encoding='utf8')=>readFile(new URL(name,here),encoding)
-const bundle=await build({entryPoints:[fileURLToPath(new URL('main.js',here))],loader:{'.png':'dataurl'},bundle:true,format:'iife',minify:true,write:false,legalComments:'inline'})
+const bundle=await build({entryPoints:[fileURLToPath(new URL('main.js',here))],loader:{'.png':'dataurl','.jpg':'dataurl'},bundle:true,format:'iife',minify:true,write:false,legalComments:'inline'})
 // Type comes from condensed system fonts, so nothing is embedded.
 let css=await read('style.css')+'\n'+await read('online/style.css')
 const shell=(await read('shell.html')).replace('<div id="overlay"',await read('online/lobby.html')+'<div id="overlay"')

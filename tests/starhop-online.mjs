@@ -5,6 +5,7 @@ import {on, once} from 'node:events'
 import {createRequire} from 'node:module'
 import {request} from 'node:http'
 import {host, CODE} from '../hop/online/server.mjs'
+import {groundRooms} from './ground-online.mjs'
 import {courses, generate} from '../hop/levels.js'
 import {strike} from '../hop/duel.js'
 
@@ -326,6 +327,7 @@ try {
   await next.room(r=>r.players.length===2)
   await teamAndBattle(next,next===second?third:second)
 
+  await groundRooms(origin)
   // Hosted mode answers any address but only under its public name.
   const hosted = await host({online: true, address: '127.0.0.1', port: 0, publicOrigin: 'https://starhop.test'})
   try {
@@ -507,4 +509,40 @@ const blocked=await a.room(r=>r.gates[0].pads===3)
   const blast=await a.receive('blast',m=>m.round===round)
   assert.deepEqual([blast.target,blast.absorbed,blast.heart,blast.kind],[b.id,false,1,'rocket'])
   console.log('Passed shared coins and power-ups, battle shields, weapon power cap and rocket blasts')
+  a.send('return')
+  await a.room(r=>r.phase==='lobby')
+  a.send('select',{mode:'zombies',map:2})
+  await b.room(r=>r.mode==='zombies'&&r.map===2)
+  const survival=await start('zombies')
+  assert.equal(survival.tags,false)
+  assert.equal(survival.map,2)
+  const firstSpawn=await frame(f=>f.swarm.active.length)
+  const [i,generation]=firstSpawn.swarm.active[0]
+  assert.equal(firstSpawn.swarm.wave,1)
+  await expectIgnored(a,'damage',{round,i,generation:generation-1},m=>m.type==='damage')
+  // This side wall separates the shooter from the initial walker.
+  move(a,[-6,0,-5])
+  await frame(f=>racer(f,a.id).pos[0]===-6)
+  await expectIgnored(a,'damage',{round,i,generation},m=>m.type==='damage')
+  move(a,[0,0,-16])
+  await frame(f=>racer(f,a.id).pos[2]===-16)
+  a.send('damage',{round,i,generation,power:3})
+  for(const c of [a,b]){
+    const hit=await c.receive('damage',m=>m.round===round)
+    assert.deepEqual([hit.hp,hit.generation],[0,generation])
+  }
+  assert.equal((await frame(f=>f.swarm.kills===1)).swarm.active.some(s=>s[1]===generation),false)
+  for(const c of [b,a])for(let lives=3;lives>0;lives--){
+    c.send('lost',{round,lives})
+    const r=await a.room(r=>r.players.find(p=>p.id===c.id).lives===lives-1)
+    if(lives>1)await frame(f=>f.now>r.players.find(p=>p.id===c.id).ready)
+    else if(c===b)assert.equal(r.phase,'racing')
+    else assert.deepEqual(r.result,{win:false,wave:1,kills:1})
+  }
+  a.send('again')
+  const retry=await a.room(r=>r.round===round+1)
+  assert.equal(retry.map,2)
+  assert.equal(retry.swarm.kills,0)
+  assert.ok(retry.players.every(p=>p.lives===3))
+  console.log('Passed shared survival, wall checks, stale damage, last survivor and retry')
 }

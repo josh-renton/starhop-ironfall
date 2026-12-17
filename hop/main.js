@@ -1,9 +1,12 @@
+import {radar} from './radar.js'
 import {createParty} from './online/party.js'
 import {Screen} from './renderer.js'
 import {Game,CAPACITY} from './game.js'
+import {arenas,deployment} from './survival.js'
+import {blocked} from './solids.js'
 import {spawnPoint} from './rules.js'
-import {courses,courseNumber,newSeed} from './levels.js'
-import {portraits} from './portraits.js'
+import {courses,platformCount,courseNumber,newSeed} from './levels.js'
+import {portraits,streets} from './portraits.js'
 import {createAudio} from './sound.js'
 import {WEAPONS,SHIELD} from './arsenal.js'
 
@@ -71,11 +74,14 @@ function load(index,autostart=false,bossOnly=false,mode='solo',players=1,side=1,
   if(mode==='solo')run=next??(bossOnly?{seed:0,tier:0,carry:null}:{seed:newSeed(),tier:0,carry:null})
   else run=next??{seed:0,tier:0,carry:null}
   release();game.load(index,bossOnly,mode,players,side,run);noticeUntil=pointUntil=finishAt=0
-  label('location',game.battle?'The Crucible':bossOnly?'Boss Rush':courses[index].name)
-  label('level',game.battle?'FFA':courseNumber(index)+(game.tier?'  ·  THREAT '+(game.tier+1):''))
+  label('location',game.course.map?arenas[game.course.map].name:game.battle?'The Crucible':bossOnly?'Boss Rush':courses[index].name)
+  label('level',game.zombies?'WAVE 1':game.battle?'FFA':courseNumber(index)+(game.tier?'  ·  THREAT '+(game.tier+1):''))
   $('hud').classList.toggle('battle',game.battle)
-  $('track').hidden=bossOnly||game.battle
-  $('loot').hidden=$('score').hidden=bossOnly||game.battle
+  $('radar').hidden=!game.course.operation
+  $('touchJump').hidden=$('keys').hidden=game.flat
+  $('track').hidden=bossOnly||game.battle||game.zombies
+  $('score').hidden=bossOnly||game.battle
+  $('loot').hidden=bossOnly||game.battle||game.zombies
   $('track').querySelectorAll('span').forEach(s=>s.remove())
   for(const p of game.course.platforms)if(p.check){
     const mark=document.createElement('span')
@@ -102,7 +108,27 @@ function closeMenu(){
   modal='';$('overlay').hidden=true;$('hud').hidden=false;document.activeElement?.blur()
   sound.setPaused(false)
 }
+function pickSurvival(){
+  show('zombies',`<small>Survival &nbsp; / &nbsp; Solo</small>
+    <h1 id="heading">Zombies</h1>
+    <p>Survive endless waves on foot. Three lives. Each kill returns three rifle rounds. Regain your health between waves.</p>
+    <div class="sectors">${arenas.slice(1).map((a,i)=>`<button data-act="survive" data-map="${i+1}">
+      <small>0${i+1} · Best wave ${prefs.waves?.[i+1]||'—'}</small>
+      <strong>${a.name}</strong><span>${a.detail}</span></button>`).join('')}</div>
+    <p>For team survival, choose Zombies in Multiplayer.</p>
+    <button class="back" data-act="back">‹ Back</button>`)
+}
 function gameOver(){
+  if(game.zombies){
+    const map=game.course.map
+    prefs.waves??={};prefs.waves[map]=Math.max(prefs.waves[map]||0,game.wave);save()
+    show('over',`<small>${arenas[map].name} · ${clock(game.elapsed)}</small>
+      <h1 id="heading">Overrun</h1>
+      <div class="result"><div>${game.wave}<small>Wave</small></div><div>${game.pops}<small>Kills</small></div><div>${prefs.waves[map]}<small>Best wave</small></div></div>
+      <button class="gold" data-act="restart">Try again</button>
+      <div class="row"><button class="secondary" data-act="zombies">Change map</button><button class="secondary" data-act="menu">Main menu</button></div>`)
+    return
+  }
   show('over',`<small>${courses[game.index].name} · ${clock(game.elapsed)}</small>
     <h1 id="heading">Game over</h1>
     <div class="result"><div>${game.score}<small>Points</small></div><div>${game.pops}<small>Kills</small></div><div>0<small>Lives left</small></div></div>
@@ -117,11 +143,11 @@ function pause(){
     return
   }
   show('paused',`
-    <small>Ironfall &nbsp; / &nbsp; ${courses[game.index].name}</small>
+    <small>Ironfall &nbsp; / &nbsp; ${game.zombies?arenas[game.course.map].name:courses[game.index].name}</small>
     <h1 id="heading">Paused</h1>
-    <p>${game.bossOnly?'Win the fight on three hearts.':'Beat '+game.boss.spec.name+' to open the finish gate.'} ${game.boss.spec.tip}</p>
+    <p>${game.zombies?'Wave '+game.wave+' · '+game.pops+' kills':game.course.operation?'Clear both checkpoints and eliminate '+game.boss.spec.name+'.':game.bossOnly?'Win the fight on three hearts.':'Beat '+game.boss.spec.name+' to open the finish gate.'} ${game.boss.spec?.tip||''}</p>
     <button class="gold" data-act="resume">Resume</button>
-    <div class="row"><button class="secondary" data-act="restart">Restart</button><button class="secondary" data-act="courses">Courses</button><button class="secondary" data-act="help">Controls</button></div>
+    <div class="row"><button class="secondary" data-act="restart">Restart</button><button class="secondary" data-act="${game.zombies?'zombies':'courses'}">${game.zombies?'Maps':'Courses'}</button><button class="secondary" data-act="help">Controls</button></div>
     ${settings()}
     <button class="back" data-act="menu">‹ Main menu</button>`)
 }
@@ -135,42 +161,45 @@ function help(){
   const bindings=mobile.matches?[['Stick','Move'],['Swipe','Look'],['Arrows','Jump twice'],['Trigger','Hold to fire'],['Sight','Toggle aim'],['R','Reload'],['⇄','Switch weapon']]:
     [['WASD','Move'],['Mouse','Look'],['Space','Jump twice'],['Shift','Sprint'],['Left click','Fire'],['Right click','Aim'],['R','Reload'],['1–4','Weapons'],['Wheel','Next weapon'],['Q','Last weapon'],['Esc','Pause'],['F','Fire'],['C','Aim'],['M','Sound'],['X','Face forward']]
   show('help',`<small>Ironfall &nbsp; / &nbsp; Field manual</small><h1 id="heading">Controls</h1>
-    <div class="ctrl">${bindings.map(([k,v])=>'<span><kbd>'+k+'</kbd>'+v+'</span>').join('')}</div>
+    <div class="ctrl">${bindings.filter(([,v])=>!game.flat||v!=='Jump twice').map(([k,v])=>'<span><kbd>'+k+'</kbd>'+v+'</span>').join('')}</div>
     ${mobile.matches?'':'<p>If your pointer stays free, drag to look or use the arrow keys.</p>'}
     <p>Three hearts per life. Falling or losing all your hearts costs a life. Each course starts with three lives.</p>
-    <p>${game.battle?'In the Crucible, use the cover and spring islands to flank your rivals. Up to four fight at once; the last soldier standing wins.':'Kill each keeper marked with a gold key to unlock its checkpoint.'}</p>
+    ${game.course.operation?'<p>Follow the gold marker to each officer. Head to the gate once the officer falls. In Co-op, hold separate pads together and take turns shooting shield nodes. Each elimination returns three rifle rounds.</p>':game.flat?'<p>Stay on the ground and sprint around cover. Look for weapons and armor on the marked pads.</p>':`<p>${game.battle?'In the Crucible, use the cover and spring islands to flank your rivals. Up to four fight at once; the last soldier standing wins.':'Kill each keeper marked with a gold key to unlock its checkpoint.'}</p>
     ${game.coop?'<p>Stand on both pads together. Shoot your partner to heal one heart every five seconds. Take turns breaking shield crystals. Everyone must reach extraction.</p>':''}
     <p>Jump again in midair for extra distance. Red springs launch you automatically. The teal gate restores your hearts and saves your place for this run.</p>
     <p>Hold fire to keep shooting. Shoot down enemy projectiles before they hit you. Hit a supply crate for three scrap and a heart. Chain three kills for six seconds of Adrenaline: rapid fire with no reloads.</p>
     <p>Grab gear on the course. An Armor Plate blocks ${SHIELD} hits. The Breacher hits hard up close. The Arc Lance pierces bunkers and shades. The Rocket Launcher deals splash damage. Fire one at your feet to rocket-jump. Losing a life drops your gear, but the pickups return.</p>
-    <p>Hit targets to lift barriers. Cross timed traps on green and keep moving across orange tiles. Bosses have three phases. Shoot the blue crystals to break their shield.</p>
+    <p>Hit targets to lift barriers. Cross timed traps on green and keep moving across orange tiles. Bosses have three phases. Shoot the blue crystals to break their shield.</p>`}
     <button class="gold" data-act="back">Back</button>`)
 }
-const tones=['#0a9663','#e04531','#7a40c7','#047ebb','#b65516','#008994','#b9223d','#922dbb','#423496']
+const tones=['#0a9663','#e04531','#7a40c7','#047ebb','#b65516','#008994','#b9223d','#922dbb','#423496','#aa5124','#5788a2','#763778']
 const cleared=()=>prefs.results.filter(Boolean).length
 const crystals=()=>prefs.results.reduce((n,r)=>n+(r?.gems||0),0)
 function choose(bosses=game.bossOnly){
   rushMode=bosses
-  const tally=bosses?prefs.bossTimes.filter(Boolean).length+' / '+courses.length+' defeated':
+  const levels=courses.map((c,i)=>({c,i}))
+  // Put the three ground routes together at the top of the course picker.
+  const selection=bosses?levels.slice(0,platformCount):[...levels.slice(platformCount),...levels.slice(0,platformCount)]
+  const tally=bosses?prefs.bossTimes.filter(Boolean).length+' / '+platformCount+' defeated':
     cleared()+' / '+courses.length+' cleared   ·   '+crystals()+' / '+courses.length*3+' crystals'
   show('courses',`
     <div class="selectHead"><button class="back" data-act="back">‹ Back</button>
       <h1 id="heading">${bosses?'Boss Rush':'Choose a course'}</h1><span>${tally}</span></div>
     <div class="modeSwitch"><button data-act="routes" aria-pressed="${!bosses}">Full courses</button><button data-act="bosses" aria-pressed="${bosses}">Boss Rush</button></div>
     ${bosses?'<div class="rushRule">Pick any boss. Lose all three hearts and that fight starts over.</div>':''}
-    <div class="coursesGrid">${courses.map((c,i)=>{
+    <div class="coursesGrid">${selection.map(({c,i})=>{
       const r=prefs.results[i],time=bosses?prefs.bossTimes[i]:r?.best
       const record=time?(bosses?'Best '+clock(time)+'.'+num(Math.floor(time*100)%100):clock(time)+' · '+r.gems+'/3 crystals'):''
-      return `<button class="courseBtn" data-act="level" data-level="${i}" style="--tone:${tones[i]}">
-        <span class="badge">${courseNumber(i)}</span><span class="difficulty">${c.difficulty}</span>
+      return `<button class="courseBtn${c.operation?' groundMission':''}" data-act="level" data-level="${i}" style="--tone:${tones[i]}">
+        <span class="badge">${courseNumber(i)}</span><span class="difficulty">${c.operation?'Ground · No jumping':c.difficulty}</span>
         <strong>${bosses?c.boss.name:c.name}</strong>
-        <span class="subtitle">${bosses?c.name:c.boss.name}</span>
-        <span class="best">${record}</span><img src="${portraits[c.boss.kind]}" alt="">
+        <span class="subtitle">${bosses?c.name:c.detail??c.boss.name}</span>
+        <span class="best">${record}</span><img src="${streets[c.operation]??portraits[c.boss.kind]}" alt="">
       </button>`
     }).join('')}</div>`)
 }
 function result(){
-  const {index,score,elapsed,coins,total,gems,pops,course}=game,final=index===courses.length-1
+  const {index,score,elapsed,coins,total,gems,pops}=game,final=index===(game.bossOnly?platformCount:courses.length)-1
   if(game.bossOnly){
     const fmt=t=>clock(t)+'.'+num(Math.floor(t*100)%100)
     show('clear',`<small>Boss Rush &nbsp; / &nbsp; ${courseNumber(index)}</small>
@@ -180,9 +209,9 @@ function result(){
       <div class="row"><button class="secondary" data-act="restart">Rematch</button><button class="secondary" data-act="routes">Full courses</button><button class="secondary" data-act="menu">Main menu</button></div>`)
     return
   }
-  const values=[[clock(elapsed),'Time'],[coins+'/'+total,'Scrap'],[gems+'/3','Crystals'],[pops+'/'+course.foes.length,'Kills']]
+  const values=[[clock(elapsed),'Time'],[coins+'/'+total,'Scrap'],[gems+'/3','Crystals'],[pops,'Kills']]
   show('clear',`<small>${courses[index].name} &nbsp; / &nbsp; ${score} points</small>
-    <h1 id="heading">${final?'Citadel taken!':'Sector clear!'}</h1>
+    <h1 id="heading">${final?'District secured!':'Sector clear!'}</h1>
     <div class="result">${values.map(([v,k])=>'<div>'+v+'<small>'+k+'</small></div>').join('')}</div>
     <p>${final?cleared()+' of '+courses.length+' courses cleared · '+crystals()+' of '+courses.length*3+' crystals':'Next up · '+courses[index+1].name+'  ·  Threat '+(game.tier+2)+'  ·  Loadout kept'}</p>
     <button class="gold" data-act="${final?'courses':'next'}">${final?'Choose a course':'Next course'}</button>
@@ -191,7 +220,7 @@ function result(){
 }
 function back(){
   if(game.out){gameOver();return}
-  if(!game.active&&!game.won&&(modal==='courses'||modal==='online')){closeMenu();return}
+  if(!game.active&&!game.won&&(modal==='courses'||modal==='online'||modal==='zombies')){closeMenu();return}
   modal=''
   if(game.won)result()
   else pause()
@@ -199,6 +228,7 @@ function back(){
 // Back to the title screen. A solo campaign keeps its threat tier and loadout,
 // so Play picks the run up at the start of the same course.
 function mainMenu(){
+  if(game.zombies)return load(prefs.last||0)
   if(game.won&&!game.bossOnly&&game.index<courses.length-1)
     load(game.index+1,false,false,'solo',1,1,{seed:newSeed(),tier:game.tier+1,carry:game.loadout()})
   else load(game.index,false,game.bossOnly,'solo',1,1,game.bossOnly?null:run)
@@ -219,7 +249,9 @@ $('card').addEventListener('click',ev=>{
     case 'menu':mainMenu();break
     case 'end-race':party.returnToLobby();break
     case 'resume':play();break
-    case 'restart':load(game.index,true,game.bossOnly,'solo',1,1,game.bossOnly?null:run);break
+    case 'zombies':pickSurvival();break
+    case 'survive':load(arenas[b.dataset.map].theme,true,false,'zombies',1,1,{map:+b.dataset.map});break
+    case 'restart':load(game.index,true,game.bossOnly,game.zombies?'zombies':'solo',1,1,game.bossOnly?null:run);break
     case 'courses':choose();break
     case 'routes':choose(false);break
     case 'bosses':choose(true);break
@@ -240,10 +272,10 @@ function targetHint(g){
     const x=f.x-g.pos.x,z=f.z-g.pos.z,along=-si*x-co*z
     if(along<.3||along>31)continue
     const error=Math.hypot(x*co-z*si,f.y+f.r-g.pos.y-1.95-along*up)/(along+3)
-    if(error<best){best=error;target=f}
+    if(error<best&&(!g.flat||!blocked(g.course,{x:g.pos.x,y:1.95,z:g.pos.z},{x:f.x,y:f.y+f.r,z:f.z}))){best=error;target=f}
   }
   if(!target)return ''
-  return (target.keeper?'Keeper · ':'')+target.name+'   '+target.hp+'/'+target.max+'   ·   '+(target.closed?'Shielded':target.tip)
+  return (target.keeper&&!target.soldier?'Keeper · ':'')+target.name+'   '+target.hp+'/'+target.max+'   ·   '+(target.closed?'Shielded':target.tip)
 }
 const slots=WEAPONS.map((w,i)=>{
   const el=document.createElement('div')
@@ -268,14 +300,22 @@ function arsenal(g){
   $('guards').classList.toggle('flash',g.shieldFlash>.6)
   $('shieldGlow').style.opacity=g.shield?Math.min(1,.42+g.shieldFlash):g.shieldFlash*.8
 }
+const drawRadar=radar($('plan'),$('objective'))
 function hud(g){
+  if(g.course.operation)drawRadar(g)
   const {time,course,shot,aim,boss,won}=g
   for(let i=0;i<3;i++)$('hp').children[i].classList.toggle('empty',i>=g.heart)
   label('stocks',g.lives===1?'1 LIFE':g.lives+' LIVES')
   $('stocks').classList.toggle('last',g.lives===1)
   label('threat',targetHint(g))
   label('coins',num(g.coins));label('gems',String(g.gems));label('timer',clock(g.elapsed))
-  label('score',String(g.score).padStart(6,'0'))
+  if(g.zombies){
+    const h=course.horde
+    label('level','WAVE '+h.wave)
+    const left=h.left+course.foes.filter(f=>!f.dead).length
+    label('location',h.rest?'Next wave in '+Math.ceil(h.wait)+'s':left+' left · '+h.kills+' kills')
+    label('score',arenas[course.map].name)
+  }else label('score',String(g.score).padStart(6,'0'))
   arsenal(g)
   const special=g.weapon?WEAPONS[g.weapon]:null,left=special?g.stock[special.id]:g.ammo
   label('rounds',num(left));label('reserve',special?String(special.max):g.ammo||g.reserve?String(g.reserve):'MELEE')
@@ -305,13 +345,21 @@ function hud(g){
   if(g.active&&!won&&!g.delay){
     if(!g.weapon&&g.reload)tip='Reloading…'
     else if(!g.weapon&&g.ammo<=5)tip='R   Reload'
-    else if(g.swap>.05&&g.weapon)tip=WEAPONS[g.weapon].tip
+    else if(g.swap>.05&&g.weapon)tip=g.flat&&g.weapon===3?'Rocket Launcher · Splash damage':WEAPONS[g.weapon].tip
     else if(g.iceTime>0)tip='Chilled • Movement slowed'
     else if(g.hazardHint)tip=g.hazardHint
     else if(boss.mask&&!$('boss').hidden&&boss.alert)tip=g.net?.shieldTurn()?'Partner’s turn':'Shoot the blue crystals'
     else if(!locked&&grabFailed&&!mobile.matches&&g.elapsed<3.5)tip='Drag or use arrow keys to look'
     else if(g.ground?.spring)tip='Step on the spring'
-    else if(g.battle)tip=''
+    else if(g.zombies){
+      const near=course.foes.filter(f=>!f.dead).sort((a,b)=>Math.hypot(a.x-g.pos.x,a.z-g.pos.z)-Math.hypot(b.x-g.pos.x,b.z-g.pos.z))[0]
+      if(near){
+        const angle=Math.atan2(g.pos.x-near.x,g.pos.z-near.z)-g.yaw
+        const bearing=Math.atan2(Math.sin(angle),Math.cos(angle))
+        if(Math.abs(bearing)>.93)tip=bearing>0?'‹ Horde to your left':'Horde to your right ›'
+      }
+    }
+    else if(g.battle||course.operation)tip=''
     else if(!g.bossOnly&&g.pos.z<course.goal.z-1)tip='Turn back to the gate'
     else if(Math.cos(g.yaw)<-.66&&(boss.dead||boss.distance>24))tip=mobile.matches?'Gate behind you':'X   Face forward'
     else if(!g.ground&&g.spare&&g.vel.y<-1&&g.pos.z>-19&&!g.post)tip=mobile.matches?'Jump again!':'Space   Jump again'
@@ -321,11 +369,12 @@ function hud(g){
 function setupControls(){
   $('pause').onclick=pause
   $('play').onclick=()=>play()
+  $('zombies').onclick=pickSurvival
   $('selectCourse').onclick=()=>choose(false)
   $('multiplayer').onclick=()=>{
     if(/^https?:$/.test(location.protocol))party.open()
     else show('online',`<small>Ironfall &nbsp; / &nbsp; Multiplayer</small><h1 id="heading">Squad up</h1>
-      <p>Co-op, races and battles for up to four run on the hosted Ironfall site, where you can create a room and share its code.</p>
+      <p>Co-op, Race, Battle and Zombies for up to four run on the hosted Ironfall site, where you can create a room and share its code.</p>
       <p>This copy was opened as a file. To play on your own Wi-Fi instead, double-click Start Starhop Wi-Fi.command and open the address it shows.</p>
       <button class="gold" data-act="back">Back</button>`)
   }
@@ -420,7 +469,7 @@ function setupControls(){
     if(k==='Escape'||k==='KeyP'){
       e.preventDefault()
       if(modal==='paused')play(false)
-      else if(modal==='help'||modal==='courses')back()
+      else if(modal==='help'||modal==='courses'||modal==='zombies')back()
       else if(!modal)pause()
       return
     }
@@ -431,7 +480,7 @@ function setupControls(){
     if(!game.active)play(k==='Enter')
     game.keys.add(k)
     if(k==='Space')game.jump()
-    if(k==='KeyX'){game.yaw=game.battle?spawnPoint(game.side).yaw:0;game.pitch=-.13}
+    if(k==='KeyX'){game.yaw=game.course.map?deployment(game.side,game.zombies).yaw:game.battle?spawnPoint(game.side).yaw:0;game.pitch=-.13}
     if(k==='KeyR')game.refill()
     if(k==='KeyQ')game.quick()
     if(k.startsWith('Digit'))game.select(+k.slice(5)-1)

@@ -1,3 +1,5 @@
+import {operations,operationWorld} from './operations.js'
+import {field} from './survival.js'
 import {populate} from './creatures.js'
 import {battleWorld} from './rules.js'
 import {moreCourses,champions} from "./expansion.js"
@@ -87,6 +89,8 @@ Object.assign(courses[1].path[9][5],{spin:-1.85})
 Object.assign(courses[2].path[3][5],{crumble:true})
 Object.assign(courses[2].path[8][5],{lock:true})
 Object.assign(courses[2].path[13][5],{spin:2.2})
+export const platformCount=courses.length
+courses.push(...operations)
 export const courseNumber=i=>(1+Math.floor(i/3))+'-'+(i%3+1)
 
 // Seeded randomness so every player in a room builds the same map from one number.
@@ -202,9 +206,12 @@ function placeGems(level,platforms,r,kinetic){
   })
 }
 
-export function generate(index,players=1,mode='solo',{seed=0,tier=0}={}) {
+export function generate(index,players=1,mode='solo',{seed=0,tier=0,map=0}={}) {
+  if(mode==='zombies'||mode==='battle'&&map)return field(map||1,players,mode==='zombies')
   if(mode==='battle')return battleWorld()
-  const level=courses[index], last=level.path.length-1
+  const level=courses[index]
+  if(level.operation)return operationWorld(level,players,mode,seed,tier,toughness(tier))
+  const last=level.path.length-1
   const platforms=[...level.path,...level.extras].map(([x,from,to,y,w,opts],i)=>({
     i,x,x0:x,y,y0:y,w,z:-(from+to)/2,z0:-(from+to)/2,l:to-from,
     extra:i>last,check:i===level.checkpoint,...opts
@@ -268,5 +275,5 @@ export function generate(index,players=1,mode='solo',{seed=0,tier=0}={}) {
   const boss={team:mode==='coop',kind:'captain',p:arena,spec,x:arena.x,y:arena.y,z:arena.z,phase:0,
     r:spec.kind==='captain'?1.24:1.44,hp:max,max,stage:1,mask:0,orbs:[],cool:1.45,charge:0,cycle:0}
   foes.push(boss)
-  return {gates,platforms,items,blocks,foes,boss,goal:{...arena,z:arena.z-5.2},checkpoint:platforms[level.checkpoint],level,seed,tier}
+  return {coop:mode==='coop',gates,platforms,items,blocks,foes,boss,goal:{...arena,z:arena.z-5.2},checkpoint:platforms[level.checkpoint],level,seed,tier}
 }

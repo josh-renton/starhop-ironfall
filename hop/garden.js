@@ -350,8 +350,8 @@ if(night>.5){
 gl_FragColor=vec4(col,1.);
 #include <colorspace_fragment>
 }`
-export function backdrop(scene,t,index,seed=0) {
-  if(t.realm)return realmBackdrop(scene,t,Batch,rng,seed)
+export function backdrop(scene,t,index,seed=0,margin=0) {
+  if(t.realm)return realmBackdrop(scene,t,Batch,rng,seed,margin)
   scene.fog=new T.FogExp2(t.fog,.0195)
   const sky=new T.Mesh(new T.SphereGeometry(205,40,24),new T.ShaderMaterial({
     side:T.BackSide,vertexShader:skyVertex,fragmentShader:skyFragment,depthWrite:false,

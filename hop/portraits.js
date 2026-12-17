@@ -8,3 +8,7 @@ import ember from './portraits/ember.png'
 import neon from './portraits/neon.png'
 import eclipse from './portraits/eclipse.png'
 export const portraits={queen,crab,captain,frost,gear,manta,ember,neon,eclipse}
+import harbor from './portraits/harbor.jpg'
+import arctic from './portraits/arctic.jpg'
+import city from './portraits/city.jpg'
+export const streets={harbor,arctic,city}

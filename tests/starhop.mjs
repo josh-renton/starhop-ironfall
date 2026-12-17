@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {Game, CAPACITY, RESERVE, RESERVE_MAX, SCRAP_ROUNDS, SCRAP_EVERY, PUNCH, DROP} from '../hop/game.js'
-import {courses, generate} from '../hop/levels.js'
+import {courses, platformCount, generate} from '../hop/levels.js'
 import {WEAPONS, SHIELD, RESPAWN} from '../hop/arsenal.js'
 import {strike} from '../hop/duel.js'
 
@@ -155,7 +155,7 @@ function fight() {
 
     // Keep strafing across the near side of the arena while aiming at the
     // rotating crystals. The virtual stick is relative to the camera.
-    const strafeRate = !game.bossOnly && b.spec.kind === 'ember' ? 1.1 : 1.2
+    const strafeRate = !game.bossOnly && b.spec.kind === 'ember' ? 1.1 : !game.bossOnly && b.spec.kind === 'eclipse' ? 1.35 : 1.2
     const x = b.p.x + 4 * Math.sin(i / hz * strafeRate) - game.pos.x
     const z = b.p.z + 5.8 - game.pos.z
     const c = Math.cos(game.yaw), s = Math.sin(game.yaw)
@@ -217,15 +217,18 @@ console.log('Passed automatic reload and checkpoint recovery')
 
 // One uninterrupted run per course, collecting every crystal and clearing
 // every island. Route and enemy positions guide the simulated controls.
-assert.equal(courses.length, 9)
-for (const [index, course] of courses.entries()) {
+assert.equal(platformCount, 9)
+assert.equal(courses.length, 12)
+const islands = courses.slice(0, platformCount)
+for (const [index, course] of islands.entries()) {
   start(index)
   for (const island of game.course.platforms.slice(1, course.path.length)) visit(island)
   fight()
   assert.equal(game.falls, 0)
   assert.equal(game.gems, 3)
   assert.ok(game.coins > 0)
-  assert.equal(game.pops, game.course.foes.length)
+  assert.equal(game.pops, game.course.foes.reduce((n,f) => n + (f.generation || 0) + Number(!!f.dead), 0))
+  assert.ok(game.course.foes.every(f => f.dead || f.generation), "every original patrol defeated")
   assert.deepEqual(phases, [1, 2, 3, 0])
   assert.equal(cues.filter(c => c === 'phase').length, 2)
   const ending = index === courses.length - 1 ? 'win' : 'clear'
@@ -245,7 +248,7 @@ for(let i=0;i<hz;i++)frame()
 assert.equal(game.boss.hp,game.boss.max)
 assert.equal(game.heart,3)
 assert.equal(game.ground,game.boss.p)
-for (const index of courses.keys()){
+for (const index of islands.keys()){
   game.release()
   game.load(index,true)
   game.active = true
@@ -467,7 +470,7 @@ const tough = generate(4, 1, 'solo', {tier: 5})
 assert.ok(tough.boss.max > generate(4).boss.max, 'threat raises boss health')
 for (const seed of [31337, 8086, 2718]) {
   let carry = null
-  for (const [index, course] of courses.entries()) {
+  for (const [index, course] of islands.entries()) {
     start(index, {seed: seed + index, tier: index, carry})
     // This run checks the reshaped maps can be crossed and finished; the bot's
     // dodging is not under test, so only falls count against it.
@@ -488,3 +491,103 @@ for (const seed of [31337, 8086, 2718]) {
   }
   console.log('Passed random campaign run, seed', seed)
 }
+
+// Closed rails block even the inflated aim-assist volume of a nearby target.
+// Opening the gate must immediately allow the very same shot.
+for (const weapon of [0,1,2,3]) {
+  start(0)
+  const c = game.course, gate = c.gates[0], p = gate.p
+  const z = p.z - 2.53
+  const enemy = {x:p.x, y:p.y+1, z:z-.54, kind:'bee', r:.95, hp:20, max:20}
+  c.foes = [enemy]
+  game.pos.set(p.x,p.y,z+1.6)
+  game.pitch = game.yaw = 0
+  game.weapon = weapon
+  if (weapon) game.stock[WEAPONS[weapon].id] = 3
+  const attack = () => {
+    game.cool = 0
+    game.fire()
+    game.flyRockets(.16)
+  }
+  attack()
+  assert.equal(enemy.hp,20,WEAPONS[weapon].name+' went through a closed rail')
+  gate.guard.dead = true
+  c.coop = true
+  attack()
+  assert.equal(enemy.hp,20,'unlinked co-op gate must still block shots')
+  gate.linked = true
+  attack()
+  assert.ok(enemy.hp<20,WEAPONS[weapon].name+' missed through an open rail')
+}
+{
+  const {blocked} = await import('../hop/solids.js')
+  start(0)
+  const c = game.course, g = c.goal
+  const across = (p,dx=0) => blocked(c,{x:p.x+dx,y:p.y+1.5,z:p.z+2},{x:p.x+dx,y:p.y+1.5,z:p.z-2})
+  assert.ok(across(g))
+  c.boss.dead = true
+  assert.ok(!across(g))
+  assert.ok(across(g,2.6),'gate posts remain solid')
+  const press = {x:0,y:0,z:10,w:6,l:4,piston:true,lower:1}
+  c.platforms.push(press)
+  assert.ok(across(press))
+  press.lower = 3.96
+  assert.ok(!across(press))
+  const panel = {p:press,x:0,y:2,z:10.55,lock:true}
+  c.blocks.push(panel)
+  assert.ok(across(press,1.6))
+  const pos=game.pos.clone().set(1.6,1,8)
+  game.shots=[{pos,v:pos.clone().set(0,0,30),life:2}]
+  game.active=false
+  game.patrol(.15)
+  assert.equal(game.shots.length,0,'enemy projectile skipped thin gate')
+  panel.gone=true
+  assert.ok(!across(press,1.6))
+}
+console.log('Passed all weapons, blast cover, enemy shots, pressure doors, checkpoint and boss gates')
+
+for (const mode of ['solo','coop','race']) {
+  const {reinforce} = await import('../hop/creatures.js')
+  const c = generate(0,1,mode)
+  const guard=c.gates[0].guard
+  for(const f of c.foes){f.dead=true;f.hp=0}
+  for(const time of [14,24,34]){
+    const data=reinforce(c,time,[{x:0,z:0}])
+    assert.ok(data)
+    const f=c.foes[data[0]]
+    assert.ok(f.hp&&!f.dead&&f!==guard&&f!==c.boss)
+    f.dead=true;f.hp=0
+  }
+  assert.ok(guard.dead&&c.boss.dead)
+}
+
+for(const map of [1,2]){
+  for(const mode of ['battle','zombies']){
+    game.load(0,false,mode,1,1,{map})
+    game.active=true
+    game.jump()
+    game.stock.rocket=2;game.weapon=3;game.pitch=-1.4
+    game.fire()
+    for(let i=0;i<hz;i++){frame();assert.equal(game.pos.y,0)}
+    assert.ok(game.course.platforms.every(p=>!p.spring))
+    for(const a of game.course.items)assert.ok(!game.course.platforms.some(p=>p.cover&&
+      Math.abs(p.x-a.dx)<p.w/2+.25&&Math.abs(p.z-a.dz)<p.l/2+.25),'unreachable pickup')
+  }
+  const c=game.course
+  game.heart=1;game.reserve=0
+  for(let i=0;i<16*hz&&game.wave===1;i++){
+    frame()
+    for(const f of c.foes)if(!f.dead)game.damage(f,false,null,-1,5)
+  }
+  assert.equal(game.wave,2)
+  assert.equal(c.horde.kills,9)
+  assert.equal(game.heart,3)
+  assert.ok(game.reserve>=36)
+  for(let i=0;i<65*hz&&!game.out;i++)frame()
+  assert.ok(game.out&&game.lives===0,'zombies must find an idle player and end the run')
+  assert.ok(c.foes.some(f=>f.type===2&&f.hp))
+  assert.equal(c.foes.length,24)
+}
+console.log('Passed recurring patrols, ground combat, waves, resupply, pursuit and three-life survival')
+
+await import('./ground.mjs')

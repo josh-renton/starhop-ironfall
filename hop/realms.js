@@ -446,7 +446,7 @@ function drifters(scene,t,r){
   return time=>mat.uniforms.time.value=time
 }
 
-export function realmBackdrop(scene,t,Batch,rng,seed=0){
+export function realmBackdrop(scene,t,Batch,rng,seed=0,margin=0){
   const id=t.realm,r=rng(id*17435+seed%100003),sky=makeSky(scene,t),weather=drifters(scene,t,r)
   const lamp=new T.DirectionalLight(t.sun,2.6)
   lamp.castShadow=true
@@ -465,7 +465,7 @@ export function realmBackdrop(scene,t,Batch,rng,seed=0){
     sectors.push([group,-k*60-30])
     for(const s of [-1,1]){
       for(let j=0;j<5;j++){
-        const z=-60*k-j*12-r()*6,x=s*(31+r()*14),y=-z*climb
+        const z=-60*k-j*12-r()*6,x=s*(31+margin+r()*14),y=-z*climb
         if(id===3)ice(b,x,y+5+r()*11,z,19+r()*11)
         if(id===4)stack(b,x,y+3+r()*12,z,r)
         if(id===5){
@@ -484,11 +484,11 @@ export function realmBackdrop(scene,t,Batch,rng,seed=0){
         }
       }
       for(let j=0;j<2;j++){
-        const z=-60*k-33-j*30-(s<0?4:0),x=s*(23.21+r()),y=-z*climb
+        const z=-60*k-33-j*30-(s<0?4:0),x=s*(23.21+margin+r()),y=-z*climb
         const alt=(j===0)===(s===1)
         if(id===3){
           fjord(b,x,alt?y+1:y-1,z)
-          ice(b,s*27,y+4+r()*6,z-5,17)
+          ice(b,s*(27+margin),y+4+r()*6,z-5,17)
         }
         if(id===4){
           if(alt)clockwork(b,lit,x,y-1,z-4.51)

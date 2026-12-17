@@ -34,6 +34,11 @@ const patterns={
   neon:['wall','double','wall','seek'],
   eclipse:['hail','seek','double','rain','wall','claws']
 }
+const groundPatterns={
+  gear:['pair','wall','claws','wall'],
+  frost:['hail','fan','hail','seek'],
+  neon:['wall','claws','wall','seek']
+}
 const warning={
   honey:'Dodge the rising fan',pair:'Double burst',fan:'Strafe the volley',
   slam:'Jump the shock wave',double:'Two shock waves',claws:'Dodge sideways',
@@ -49,7 +54,7 @@ function aim(g,f,angle,speed,vertical=0,seek=false,offset=0){
   v.y+=1
   const a=Math.atan2(v.x,v.z)+angle
   v.set(Math.sin(a)*Math.hypot(v.x,v.z),v.y+vertical,Math.cos(a)*Math.hypot(v.x,v.z)).normalize().multiplyScalar(speed)
-  g.shots.push({pos:from.addScaledVector(v,.09),v,life:seek?4.4:3.7,seek,speed,boss:true})
+  g.shots.push({pos:from,v,life:seek?4.4:3.7,seek,speed,boss:true})
 }
 function mark(g,f,type,x,y,z,delay,radius,speed=0){
   g.zones.push({type,x,y,z,age:-delay,radius,speed,boss:f.spec.kind})
@@ -119,14 +124,16 @@ export function duel(g,f,dt){
     if(!g.bossOnly)g.event('notice',f.spec.name+'!',1.36)
   }
   g.sound.setBoss?.(f.stage)
+  // Use the same move for the warning and the attack. Ground missions
+  // replace jump-only shock waves with dodgeable fire.
+  const deck=(g.course.operation?groundPatterns:patterns)[f.spec.kind]
+  const move=deck[f.cycle%deck.length]
   if((f.cool-=dt)<0){
-    const deck=patterns[f.spec.kind],move=deck[f.cycle%deck.length]
     attack(g,f,move)
     f.cycle++
     f.cool=Math.max(.85,2.75-g.heat*.077-f.stage*.235)*(f.mask?1.24:1)
     f.charge=0;f.alert=''
   }else{
-    const move=patterns[f.spec.kind][f.cycle%patterns[f.spec.kind].length]
     if(f.cool<.84&&!f.alert){f.alert=warning[move];g.sound.play('warn')}
     f.charge=clamp(1-f.cool/.84,0,1)
   }

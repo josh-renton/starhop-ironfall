@@ -80,6 +80,7 @@
       <button id="pause" aria-label="Pause game" title="Pause (Esc)"><i></i><i></i></button></div>
     <div id="score">000000</div><div id="rush" hidden></div>
   </div>
+  <div id="radar" hidden><canvas id="plan" width="288" height="216"></canvas><div id="objective"></div></div>
   <div id="boss" hidden><div class="out" id="bossName"></div><div id="lifeTrack"><div id="life"></div></div><div class="out" id="bossHint"></div></div>
   <div id="reticle"><i></i><i></i><i></i><i></i><b></b></div>
   <div id="hit"><i></i><i></i><i></i><i></i></div>
@@ -90,6 +91,7 @@
   <div id="intro">
     <div id="startButtons"><button id="play" class="gold"><svg viewBox="0 0 26 28"><path d="M5 4Q5 1 8 3L23 12Q26 14 23 16L8 25Q5 27 5 24Z" fill="white" stroke="#192144" stroke-width="2.8" stroke-linejoin="round"/></svg>Click to play</button>
     <button id="selectCourse" class="secondary"><svg><use href="#flag"/></svg>Courses</button>
+    <button id="zombies" class="secondary">Zombies</button>
     <button id="multiplayer" class="secondary"><svg viewBox="0 0 32 32"><circle cx="10" cy="10" r="6" fill="#ff6a2c" stroke="#182443" stroke-width="2.4"/><circle cx="23" cy="12" r="5" fill="#2c8dff" stroke="#182443" stroke-width="2.4"/><path d="M1 28v-3a9 9 0 0 1 18 0v3zM21 28v-3q0-4-2-5a8 8 0 0 1 12 6v2z" fill="#ffd31a" stroke="#182443" stroke-width="2.2" stroke-linejoin="round"/></svg>Multiplayer</button></div>
     <div id="keys">
       <span><kbd>WASD</kbd> Move</span>

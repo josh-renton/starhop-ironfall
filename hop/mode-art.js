@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {piece,sparkle,star} from './toys.js'
+import {piece,sparkle,toy} from './toys.js'
 import {padX,padZ} from './rules.js'
 
 const dark=0x172044,gold=0xffd22b,cyan=0x00efff,pink=0xff3085,white=0xfffbda
@@ -102,4 +102,115 @@ export function buildArena(scene,course){
       }
     },sparkle))
   }
+}
+
+// The same slabs define movement, bullet impacts and the arena scenery.
+export function buildField(scene,c){
+  const ice=c.map===2,key='field-'+c.map
+  const paint=ice?0x69ccdb:0xf09a3c,steel=0x293338,base=ice?0x71878e:0x675f54
+  for(const p of c.platforms){
+    const {w,l,y,edge}=p
+    p.mesh=attach(scene,new T.Group(),p.x,y,p.z)
+    if(!p.cover){
+      attach(p.mesh,piece(key+'-apron',b=>{
+        b.box(base,0,-1,0,w,2,l)
+        for(let x=-24;x<=24;x+=4)b.box(steel,x,.004,0,.024,.008,59)
+        for(let z=-28;z<=28;z+=4)b.box(steel,0,.004,z,49,.008,.024)
+        for(const s of [-1,1]){
+          b.box(paint,s*22,.012,0,.14,.012,54)
+          b.box(paint,0,.012,s*27,44,.012,.14)
+          for(let i=-12;i<=12;i++)b.box(0xd2c4a2,s*2.2,.013,i*2,.094,.012,1.12)
+          for(let i=-9;i<=9;i++)b.box(steel,i*2,.017,s*18,1.2,.014,.1)
+        }
+        ring(b,paint,4,.05,0,.02,0)
+        ring(b,steel,3.77,.032,0,.02,0)
+        for(const a of c.items){
+          b.disk(steel,a.dx,.024,a.dz,1.02,.045)
+          ring(b,paint,.93,.044,a.dx,.062,a.dz)
+        }
+      }))
+      continue
+    }
+    const id=key+'-'+p.i
+    const panel=edge?steel:ice?0xabbcc2:[0x933d26,0x48626a,0x977130][p.i%3]
+    attach(p.mesh,piece(id,b=>{
+      b.box(panel,0,-y/2,0,w,y,l,.055)
+      for(const s of [-1,1]){
+        for(const h of [-.13,-y+.16]){
+          b.box(steel,0,h,s*l/2,w,.28,.1)
+          b.box(steel,s*w/2,h,0,.1,.28,l)
+        }
+        const pitch=edge?3:ice?1.85:.59
+        for(let i=pitch/2;i<w;i+=pitch)b.box(edge?base:panel,i-w/2,-y/2,s*l/2,edge?.24:.13,y-.46,.15)
+        for(let i=pitch/2;i<l;i+=pitch)b.box(edge?base:panel,s*w/2,-y/2,i-l/2,.15,y-.46,edge?.24:.13)
+        for(const t of [-1,1]){
+          const x=s*(w/2-.14),z=t*(l/2-.14)
+          b.box(steel,x,-y/2,z,.36,y,.36)
+          b.box(paint,x,-.72,z,.39,.48,.39)
+        }
+        if(!edge){
+          b.box(steel,0,-1.28,s*(l/2+.08),1.56,.63,.04)
+          for(let i=-2;i<=2;i++)b.box(paint,i*.28,-1.28,s*(l/2+.11),.165,.54,.04,0,.42)
+        }
+      }
+    }))
+    attach(p.mesh,piece(id+'-lights',b=>{
+      for(const s of [-1,1]){
+        b.box(paint,0,-.32,s*(l/2+.081),w-.38,.074,.035)
+        b.box(paint,s*(w/2+.081),-.32,0,.035,.074,l-.38)
+        if(edge){
+          for(let j=3;j<w;j+=6)b.box(0xffefbe,j-w/2,-1,s*.61,1.3,.19,.08)
+          for(let j=3;j<l;j+=6)b.box(0xffefbe,s*.61,-1,j-l/2,.08,.19,1.3)
+        }
+      }
+    },sparkle))
+  }
+}
+
+// Ragged uniforms, luminous eyes and outstretched arms. Feet pivot at the hip.
+export function zombie(type){
+  const id='undead-'+type,skin=[0x819c6b,0x98b6a6,0x7d8970][type]
+  const coat=[0x465741,0x9d3c27,0x313c47][type],boots=0x201d1b
+  const body=piece(id,b=>{
+    b.box(coat,0,1.06,0,.65,.77,.4,.072,0,0,.16)
+    b.box(boots,0,.81,-.04,.69,.13,.43,.016)
+    b.box(0x312e27,0,1.15,.21,.46,.45,.07,.02)
+    for(let i=0;i<3;i++)b.box(0x843225,-.12+i*.09,1.14,.26,.035,.32-i*.05,.025,0,-.45)
+    b.box(skin,0,1.65,.17,.49,.51,.48,.09,-.12)
+    b.box(0x281c19,0,1.51,.406,.32,.119,.035,.01,-.08)
+    for(let i=-1;i<2;i++)b.box(0xe6d1a6,i*.083,1.54,.43,.055,.056,.02)
+    for(const s of [-1,1]){
+      b.box(boots,.12*s,1.71,.401,.19,.14,.052,.022,s*.17)
+      if(type===2)b.box(0x6d7470,.39*s,1.39,.03,.29,.32,.58,.05)
+    }
+    if(type===2)b.disk(boots,0,1.89,.16,.36,.23,.29)
+    else b.box(boots,-.05,1.911,.12,.41,.08,.4,.03,.1)
+  })
+  const eyes=piece(id+'-eyes',b=>{
+    for(const s of [-1,1])b.box(type===1?0xff4126:0xffd029,s*.119,1.71,.436,.127,.067,.045,.016,s*.19)
+  },sparkle)
+  const root=toy(body,eyes),limbs=[]
+  for(const s of [-1,1]){
+    const arm=attach(root,piece(id+'arm',b=>{
+      b.box(coat,0,0,.19,.21,.22,.49,.05)
+      b.box(skin,0,0,.59,.16,.16,.42,.04)
+      b.box(skin,0,-.05,.82,.18,.23,.16,.04)
+    }),s*.391,1.31,.08)
+    const leg=attach(root,piece(id+'leg',b=>{
+      b.box(coat,0,-.29,0,.245,.61,.28,.04)
+      b.box(boots,0,-.64,.042,.254,.23,.39,.035)
+    }),s*.173,.76,0)
+    limbs.push({arm,leg,s})
+  }
+  root.scale.setScalar([1,.9,1.25][type])
+  root.userData.animate=t=>{
+    const stride=Math.sin(t*[6,10,5][type])
+    body.rotation.z=eyes.rotation.z=stride*.043
+    for(const {arm,leg,s} of limbs){
+      leg.rotation.x=s*stride*.48
+      arm.rotation.x=.24+s*(.19+.25*stride)
+      arm.rotation.y=s*.11
+    }
+  }
+  return root
 }

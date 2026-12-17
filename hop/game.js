@@ -1,12 +1,14 @@
-import {Vector3,Ray,Box3,Sphere,Euler,MathUtils} from 'three'
-import {creaturePose,creatureAttack} from './creatures.js'
+import {Vector3,Ray,Sphere,Euler,MathUtils} from 'three'
+import {solidHit,blocked} from './solids.js'
+import {advance,deployment} from './survival.js'
+import {creaturePose,creatureAttack,reinforce} from './creatures.js'
 import {LIVES,spawnPoint} from './rules.js'
 import {generate,courses} from './levels.js'
 import {platforms,encounter} from './obstacles.js'
 import {strike,bossPose,duel,stepZones} from './duel.js'
 import {WEAPONS,weaponIndex,SHIELD,RESPAWN} from './arsenal.js'
 const clamp=MathUtils.clamp, approach=(v,end,max)=>v+clamp(end-v,-max,max)
-const V=Vector3,dir=new V(),vec=new V(),ray=new Ray(),bounds=new Box3(),ball=new Sphere(),aimEuler=new Euler(),spreadEuler=new Euler()
+const V=Vector3,dir=new V(),vec=new V(),ray=new Ray(),ball=new Sphere(),aimEuler=new Euler(),spreadEuler=new Euler()
 const inside=(o,p,pad=.21)=>Math.abs(o.x-p.x)<p.w/2+pad&&Math.abs(o.z-p.z)<p.l/2+pad
 const boxHit=(o,b,ext=.88)=>Math.abs(o.x-b.x)<ext&&Math.abs(o.z-b.z)<ext
 // Effect palettes: brass and sparks, steel shards, and bloody impacts.
@@ -33,10 +35,12 @@ export class Game {
   // and carry is the loadout brought over from the previous course.
   load(index,bossOnly=false,mode='solo',players=1,side=1,run={}){
     this.mode=mode;this.side=side;this.battle=mode==='battle';this.coop=mode==='coop'
+    this.zombies=mode==='zombies';this.wave=1;this.drop=0
     this.lives=LIVES;this.out=false
     this.seed=this.battle?0:run.seed||0;this.tier=this.battle?0:run.tier||0
     this.heat=index+.4*this.tier
-    this.index=index;this.course=generate(index,players,mode,{seed:this.seed,tier:this.tier})
+    this.index=index;this.course=generate(index,players,mode,{seed:this.seed,tier:this.tier,map:run.map})
+    this.flat=!!this.course.flat;this.course.bossOnly=bossOnly
     this.boss=this.course.boss;this.respawn=null;this.hazardHint=""
     this.bossMessage=false;this.post=bossOnly;this.active=false;this.won=false
     this.bossOnly=bossOnly
@@ -50,7 +54,7 @@ export class Game {
     this.total=this.course.items.filter(o=>o.type==='coin').length+3*this.course.blocks.filter(b=>b.prize).length
     this.reset();this.patrol(0)
     if(run.carry)this.equip(run.carry)
-    this.sound.setLevel(index);this.view.load(this)
+    this.sound.setLevel(this.course.level?.themeIndex??index);this.view.load(this)
   }
   // The weapons, armour and rifle rounds that travel to the next course.
   loadout(){
@@ -63,7 +67,7 @@ export class Game {
     this.weapon=this.shown=this.owned(kit.weapon|0)?kit.weapon|0:0
   }
   resupply(dt){
-    const fight=!this.battle&&this.respawn===this.boss.p&&!this.boss.dead&&!this.out
+    const fight=this.zombies||!this.battle&&this.respawn===this.boss.p&&!this.boss.dead&&!this.out
     if(!fight||this.ammo||this.reserve){this.drop=0;return}
     this.drop=(this.drop||0)+dt
     if(this.drop<DROP)return
@@ -86,9 +90,9 @@ export class Game {
     this.boss.cool=1.9;this.boss.charge=0;this.boss.alert=''
     this.sound.setBoss?.(0)
     this.lastFloor=p.y;this.ground=this.below=p;this.pos.set(p.x,p.y,p.end?p.z+7.85:this.post?p.z-.36:0)
-    this.vel.set(0,0,0);this.yaw=0;this.pitch=p.end?.08:-.13
-    if(this.battle){
-      const spot=spawnPoint(this.side)
+    this.vel.set(0,0,0);this.yaw=0;this.pitch=this.course.operation?-.04:p.end?.08:-.13
+    if(this.battle||this.zombies){
+      const spot=this.flat?deployment(this.side,this.zombies):spawnPoint(this.side)
       this.pos.set(spot.x,spot.y,spot.z);this.yaw=spot.yaw;this.pitch=-.045
     }
     this.iceTime=0;this.heart=3;this.ammo=CAPACITY;this.reserve=RESERVE;this.dry=false;this.bash=0;this.rush=0;this.spare=true;this.cool=0
@@ -106,13 +110,13 @@ export class Game {
     this.yaw-=x;this.pitch=clamp(this.pitch-y,-1.41,1.34)
   }
   jump(){
-    if(this.delay||this.won)return
+    if(this.flat||this.delay||this.won)return
     this.jumpBuffer=.155
   }
   refill(manual=false){
     if(this.won||this.weapon||this.reload||this.delay||this.ammo===CAPACITY)return
     if(!this.reserve){
-      if(manual&&!this.ammo)this.event('notice','Out of rounds  ·  grab scrap or a crate',1.1)
+      if(manual&&!this.ammo)this.event('notice',this.zombies?'Ammo drop incoming':this.battle?'Grab a weapon or use melee':'Out of rounds  ·  grab scrap or a crate',1.1)
       return
     }
     this.sound.play('reload');this.reload=1
@@ -192,7 +196,8 @@ export class Game {
     }else if(!strike(f,stomp,orb,power))return
     if(f.keeper&&f.hp<=0){
       this.sound.play('checkpoint')
-      this.event('notice',this.coop&&!this.net?.alone?.()?'Keeper down! Stand on both pads':'Keeper down! Gate open',1.4)
+      const status=this.coop?(this.net?.alone?.()?'Stand on a pad':'Stand on both pads'):'Gate open'
+      this.event('notice',(f.soldier?'Officer':'Keeper')+' down! '+status,1.4)
     }
     if(f.spec){
       if(f.hp<=0){
@@ -230,6 +235,11 @@ export class Game {
       return
     }
     f.dead=true;this.pops++
+    if(f.soldier)this.rounds(3)
+    if(this.zombies){
+      this.rounds(3)
+      if(!this.net)this.course.horde.kills++
+    }
     if(this.chainTimer<=0)this.chain=0
     this.chain=Math.min(5,this.chain+1);this.chainTimer=4.25
     const pts=f===this.boss?1500:(stomp?150:100)*this.chain
@@ -274,50 +284,36 @@ export class Game {
   trace(from,direction,range){
     ray.set(from,direction)
     const hits=[]
-    const scan=(t,intersection)=>{
-      if(!intersection)return
+    const scan=t=>{
+      if(!ray.intersectSphere(ball,vec))return
       const d=vec.distanceTo(from)
-      if(d<range)hits.push({t,d})
+      if(d<range&&!blocked(this.course,from,ball.center))hits.push({t,d})
     }
-    for(const p of this.course.platforms){
-      if(p.sunk)continue
-      bounds.min.set(p.x-p.w/2,p.cover?0:p.y-(p.move?1.7:4),p.z-p.l/2)
-      bounds.max.set(p.x+p.w/2,p.y,p.z+p.l/2)
-      scan(null,ray.intersectBox(bounds,vec))
-    }
-    for(const b of this.course.blocks){
-      if(b.gone)continue
-      if(b.lock){
-        ball.set(vec.set(b.x,b.y,b.z),.963);scan(b,ray.intersectSphere(ball,vec))
-        bounds.min.set(b.x-b.p.w/2,b.p.y,b.p.z-.16)
-        bounds.max.set(b.x+b.p.w/2,b.p.y+4.5,b.p.z+.16)
-        scan(null,ray.intersectBox(bounds,vec))
-        continue
-      }
-      bounds.min.set(b.x-.68,b.y-.68,b.z-.68)
-      bounds.max.set(b.x+.68,b.y+.68,b.z+.68)
-      scan(b,ray.intersectBox(bounds,vec))
-    }
+    const wall=solidHit(this.course,from,direction,range)
+    if(wall){hits.push(wall);range=wall.d}
+    // Aim assistance enlarges distant targets. Never let that enlarged
+    // silhouette reach the player through the face of a wall.
+    const center=ball.center
     for(const f of this.course.foes){
       if(f.dead)continue
       if(f.mask)for(const o of f.orbs){
         if(f.mask&(1<<o.orb)){
-          ball.set(vec.set(o.x,o.y,o.z),.81+.014*from.distanceTo(vec))
-          scan(o,ray.intersectSphere(ball,vec))
+          ball.set(center.set(o.x,o.y,o.z),.81+.014*from.distanceTo(center))
+          scan(o)
         }
       }
-      ball.set(vec.set(f.x,f.y+f.r,f.z),f.r+.19+Math.min(.44,.021*from.distanceTo(vec)))
-      scan(f,ray.intersectSphere(ball,vec))
+      ball.set(center.set(f.x,f.y+f.r,f.z),f.r+.19+Math.min(.44,.021*from.distanceTo(center)))
+      scan(f)
     }
     for(const shot of this.shots){
       if(shot.dead)continue
       ball.set(shot.pos,.49)
-      scan(shot,ray.intersectSphere(ball,vec))
+      scan(shot)
     }
     if(this.net)for(const racer of this.net.targets()){
       for(const h of [.48,1.39]){
         ball.set(vec.set(racer.pos.x,racer.pos.y+h,racer.pos.z),h>1?.57:.44)
-        scan(racer,ray.intersectSphere(ball,vec))
+        scan(racer)
       }
     }
     return hits.sort((a,b)=>a.d-b.d)
@@ -353,10 +349,12 @@ export class Game {
     dir.set(0,0,-1).applyEuler(aimEuler)
     const from=this.pos.clone();from.y+=1.95
     const barrel=new V(.46*(1-this.aim),-.27+.15*this.aim,-.94).applyEuler(aimEuler).add(from)
+    if(blocked(this.course,from,barrel))barrel.copy(from)
     if(w.id==='rocket'){
       // Launch along the sight line so the rocket lands under the reticle.
-      this.rockets.push({pos:from.clone().addScaledVector(dir,.7),from:barrel.clone(),v:dir.clone().multiplyScalar(w.speed),life:w.range/w.speed})
+      this.rockets.push({pos:from.clone(),from:from.clone(),v:dir.clone().multiplyScalar(w.speed),life:w.range/w.speed})
       this.vel.addScaledVector(dir,-1.6)
+      if(this.flat)this.vel.y=0
       return
     }
     if(w.id==='scatter')return this.scatter(from,barrel,w)
@@ -364,7 +362,7 @@ export class Game {
     const [first]=this.trace(from,dir,w.range),target=first?.t
     const to=ray.at(first?.d??w.range,new V())
     this.view.pulse(barrel,to)
-    this.net?.blast(barrel,to,target?.player,1,'bubble')
+    this.net?.blast(from,to,target?.player,1,'bubble')
     if(target?.player!=null)return
     if(target?.orb!=null)this.damage(this.boss,false,null,target.orb)
     else if(target?.kind)this.damage(target)
@@ -414,7 +412,7 @@ export class Game {
     for(const [f,n] of tally)this.damage(f,false,null,-1,Math.min(w.cap,n))
     if(orb!=null)this.damage(this.boss,false,null,orb)
     for(const b of blocks)this.bonus(b)
-    this.net?.blast(barrel,player?player.pos.clone().setY(player.pos.y+1):centre,player?.player,onPlayer>=4?w.pvp:1,'scatter')
+    this.net?.blast(from,player?player.pos.clone().setY(player.pos.y+1):centre,player?.player,onPlayer>=4?w.pvp:1,'scatter')
   }
   lance(from,barrel,w){
     let end=w.range,player=null,orb=false
@@ -430,35 +428,23 @@ export class Game {
     const to=ray.at(end,new V())
     this.view.beam?.(barrel,to,w.color)
     this.view.spray(to.x,to.y,to.z,8,tints.lance,.5)
-    this.net?.blast(barrel,to,player?.player,w.pvp,'lance')
+    this.net?.blast(from,to,player?.player,w.pvp,'lance')
   }
   flyRockets(dt){
     if(!this.rockets.length)return
-    const c=this.course
     for(const r of this.rockets){
-      r.pos.addScaledVector(r.v,dt);r.life-=dt
-      const o=r.pos
-      let direct=null,hit=r.life<=0
-      if(!hit)hit=c.platforms.some(p=>!p.sunk&&inside(o,p,.05)&&o.y<p.y+.08&&o.y>(p.cover?-1:p.y-(p.move?1.7:4)))
-      if(!hit)for(const b of c.blocks){
-        if(b.gone)continue
-        if(b.lock?Math.abs(o.x-b.x)<b.p.w/2&&o.y>b.p.y&&o.y<b.p.y+4.5&&Math.abs(o.z-b.p.z)<.4:
-          Math.abs(o.x-b.x)<.78&&Math.abs(o.y-b.y)<.78&&Math.abs(o.z-b.z)<.78){hit=true;break}
-      }
-      if(!hit)for(const f of c.foes){
-        if(f.dead)continue
-        if(Math.hypot(o.x-f.x,o.y-f.y-f.r,o.z-f.z)<f.r+.38){hit=true;direct=f;break}
-        if(f.mask&&f.orbs.some((q,i)=>f.mask&(1<<i)&&Math.hypot(o.x-q.x,o.y-q.y,o.z-q.z)<.9)){hit=true;break}
-      }
-      if(!hit)for(const s of this.shots)if(!s.dead&&s.pos.distanceTo(o)<.6){hit=true;break}
-      if(!hit&&this.net)hit=this.net.targets().some(t=>Math.hypot(o.x-t.pos.x,o.y-t.pos.y-1,o.z-t.pos.z)<.85)
-      if(hit)this.explode(r,direct)
+      const speed=r.v.length(),step=Math.min(dt,r.life)*speed
+      const [first]=this.trace(r.pos,dir.copy(r.v).normalize(),step)
+      r.pos.addScaledVector(dir,first?Math.max(0,first.d-.015):step)
+      r.life-=dt
+      if(first||r.life<=0)this.explode(r,first?.t)
     }
     this.rockets=this.rockets.filter(r=>!r.dead)
   }
   explode(r,direct){
     r.dead=true
     const w=WEAPONS[weaponIndex.rocket],R=w.radius,at=r.pos
+    const clear=(o,h=0,ignore)=>!blocked(this.course,at,{x:o.x,y:o.y+h,z:o.z},ignore)
     this.view.boom?.(at.x,at.y,at.z,R)
     this.view.spray(at.x,at.y,at.z,34,tints.rocket,1.15)
     this.sound.play('boom')
@@ -468,30 +454,54 @@ export class Game {
         let best=-1,near=R+.3
         f.orbs.forEach((q,i)=>{
           const d=Math.hypot(at.x-q.x,at.y-q.y,at.z-q.z)
-          if(f.mask&(1<<i)&&d<near){near=d;best=i}
+          if(f.mask&(1<<i)&&d<near&&clear(q)){near=d;best=i}
         })
         if(best>=0)this.damage(f,false,null,best)
         continue
       }
-      if(Math.hypot(at.x-f.x,at.y-f.y-f.r,at.z-f.z)-f.r<R)this.damage(f,false,null,-1,w.power+(f===direct?1:0))
+      if(Math.hypot(at.x-f.x,at.y-f.y-f.r,at.z-f.z)-f.r<R&&clear(f,f.r))this.damage(f,false,null,-1,w.power+(f===direct?1:0))
     }
-    for(const b of this.course.blocks){
-      if(!b.gone&&!b.used&&Math.hypot(at.x-b.x,at.y-b.y,at.z-b.z)<R+.5)this.bonus(b)
-    }
-    for(const s of this.shots)if(!s.dead&&s.pos.distanceTo(at)<R){s.dead=true;this.view.spray(s.pos.x,s.pos.y,s.pos.z,6,pink,.5)}
+    // Finish all visibility checks before breaking any cover.
+    const breakable=this.course.blocks.filter(b=>!b.gone&&!b.used&&
+      Math.hypot(at.x-b.x,at.y-b.y,at.z-b.z)<R+.5&&clear(b,0,b))
+    for(const s of this.shots)if(!s.dead&&s.pos.distanceTo(at)<R&&clear(s.pos)){s.dead=true;this.view.spray(s.pos.x,s.pos.y,s.pos.z,6,pink,.5)}
     // Rocket jump: a blast near your feet throws you up without hurting you.
     const d=Math.hypot(at.x-this.pos.x,at.y-this.pos.y-.9,at.z-this.pos.z)
-    if(d<R&&!this.delay&&!this.won){
+    if(d<R&&!this.flat&&!this.delay&&!this.won&&clear(this.pos,.9)){
       const push=1-Math.max(0,d-.8)/R
       vec.set(this.pos.x-at.x,0,this.pos.z-at.z)
       if(vec.lengthSq()>.0001)this.vel.addScaledVector(vec.normalize(),5.5*push)
       this.launch(Math.max(this.vel.y,8+6.2*push))
       if(push>.5)this.event('points','ROCKET JUMP')
     }
-    const target=this.net?.targets().find(t=>Math.hypot(at.x-t.pos.x,at.y-t.pos.y-1,at.z-t.pos.z)<R)
+    const target=this.net?.targets().find(t=>Math.hypot(at.x-t.pos.x,at.y-t.pos.y-1,at.z-t.pos.z)<R&&clear(t.pos,1))
     this.net?.blast(r.from,at,target?.player,w.pvp,'rocket')
+    for(const b of breakable)this.bonus(b)
+  }
+  survival(dt){
+    const c=this.course
+    if(!this.net)advance(c,dt,[this.pos])
+    if(this.wave!==c.horde.wave){
+      this.wave=c.horde.wave;this.heart=3;this.rounds(36);this.sound.play('checkpoint')
+      this.event('notice','Wave '+this.wave+'  ·  Health and ammo restored',2)
+    }
+    for(const f of c.foes){
+      if(f.dead)continue
+      if(this.net&&f.tx!=null){
+        const t=1-Math.exp(-28*dt)
+        f.x+=(f.tx-f.x)*t;f.z+=(f.tz-f.z)*t
+      }
+      f.flash=Math.max(0,f.flash-dt)
+      if(Math.hypot(f.x-this.pos.x,f.z-this.pos.z)<f.r+.51&&
+        !blocked(c,{x:f.x,y:1,z:f.z},{x:this.pos.x,y:1,z:this.pos.z}))this.hurt()
+    }
   }
   patrol(dt){
+    if(this.zombies){
+      if(this.active&&dt)this.survival(dt)
+      return
+    }
+    if(!this.net&&this.active&&dt)reinforce(this.course,this.elapsed,[this.pos])
     for(const f of this.course.foes){
       if(f.dead)continue
       const boss=f===this.boss
@@ -514,8 +524,9 @@ export class Game {
         vec.copy(this.pos).sub(o.pos);vec.y+=1
         o.v.lerp(vec.normalize().multiplyScalar(o.speed),dt*1.45).normalize().multiplyScalar(o.speed)
       }
-      o.pos.addScaledVector(o.v,dt);o.life-=dt
-      if(this.course.platforms.some(p=>!p.sunk&&inside(o.pos,p,0)&&o.pos.y<p.y&&o.pos.y>p.y-3)||this.course.blocks.some(b=>!b.gone&&boxHit(o.pos,b,.72)&&Math.abs(o.pos.y-b.y)<.72)){
+      const wall=solidHit(this.course,o.pos,o.v,dt)
+      o.pos.addScaledVector(o.v,wall?.d??dt);o.life-=dt
+      if(wall){
         o.dead=true
       }else if(Math.hypot(o.pos.x-this.pos.x,o.pos.z-this.pos.z)<.55&&o.pos.y>this.pos.y-.22&&o.pos.y<this.pos.y+2.02){
         o.dead=true
@@ -557,6 +568,11 @@ export class Game {
       const old=p[axis];p[axis]+=v[axis]*dt
       for(const q of c.platforms){
         if(q.sunk||q.y<=p.y+.07||p.y<(q.cover?-.4:q.y-2.12)||!inside(p,q))continue
+        const radius=.21+(axis==='x'?q.w:q.l)*.5
+        if(Math.abs(old-q[axis])>=radius-.001){p[axis]=q[axis]+Math.sign(old-q[axis])*(radius+.0001);v[axis]=0}
+      }
+      if(c.walls)for(const q of c.walls){
+        if(!inside(p,q))continue
         const radius=.21+(axis==='x'?q.w:q.l)*.5
         if(Math.abs(old-q[axis])>=radius-.001){p[axis]=q[axis]+Math.sign(old-q[axis])*(radius+.0001);v[axis]=0}
       }
@@ -603,7 +619,10 @@ export class Game {
     encounter(this)
     if(this.delay)return
     const gate=c.goal
-    if(!this.battle&&!this.bossOnly&&Math.abs(p.x-gate.x)<2.54&&p.z<=gate.z+.68&&p.z>gate.z-1.1&&p.y>=gate.y-.2&&p.y<gate.y+3.8){
+    if(c.operation&&!this.boss.dead&&p.z<gate.z+.32){
+      p.z=gate.z+.32;v.z=Math.max(0,v.z)
+    }
+    if(!this.battle&&!this.zombies&&!this.bossOnly&&Math.abs(p.x-gate.x)<2.54&&p.z<=gate.z+.68&&p.z>gate.z-1.1&&p.y>=gate.y-.2&&p.y<gate.y+3.8){
       if(!this.boss||this.boss.dead){this.finish();return}
       if(!this.bossMessage){this.event('notice','Defeat '+this.boss.spec.name+'!',2);this.bossMessage=true}
     }
@@ -616,6 +635,7 @@ export class Game {
       if(a.p.sunk||a.got||a.pending||Math.abs(a.p.z+a.dz-p.z)>radius)continue
       const ax=a.p.x+a.dx,ay=a.p.y+a.h,az=a.p.z+a.dz
       if(Math.hypot(ax-p.x,az-p.z)>radius||p.y>ay+1.3||p.y+2.35<ay)continue
+      if(c.operation&&blocked(c,{x:p.x,y:1,z:p.z},{x:ax,y:ay,z:az}))continue
       // In Wi-Fi play the host decides who reached a shared pickup first.
       if(this.net){a.pending=this.time;this.net.item(a);continue}
       this.take(a)
@@ -640,7 +660,7 @@ export class Game {
     this.view.spray(ax,ay,az,a.type==='gem'?26:9,a.type==='gem'?pink:gold,.7)
   }
   finish(){
-    if(this.won||this.out||this.battle)return
+    if(this.won||this.out||this.battle||this.zombies)return
     this.won=true;this.release()
     this.sound.play(this.index===courses.length-1?'win':'clear')
     const q=this.course.goal

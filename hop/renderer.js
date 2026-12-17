@@ -1,5 +1,6 @@
+import {buildOperation,sentry} from './operation-art.js'
 import {creature,keeperBadge} from './critters.js'
-import {buildArena,gateArt} from './mode-art.js'
+import {buildArena,gateArt,buildField,zombie} from './mode-art.js'
 import * as T from 'three'
 import {backdrop,makePlatforms,themes,makeBrick} from './garden.js'
 import {coin,gem,bonus,spring,arch,captain,glob} from './toys.js'
@@ -60,11 +61,14 @@ export class Screen {
   }
   load(game){
     if(this.scene)disposeScene(this.scene)
-    const scene=this.scene=new T.Scene(),t=themes[game.index]
-    this.sky=backdrop(scene,t,game.index,game.course.seed||0)
-    if(game.battle)buildArena(scene,game.course)
-    else makePlatforms(scene,game.course,t)
-    this.hazards=game.battle?()=>{}:initHazards(scene,game.course)
+    const scene=this.scene=new T.Scene(),theme=game.course.level?.themeIndex??game.index
+    this.sky=backdrop(scene,themes[theme],theme,game.course.seed||0,game.course.operation?35:game.flat?15:0)
+    this.street=null
+    if(game.course.operation)this.street=buildOperation(scene,game.course)
+    else if(game.flat)buildField(scene,game.course)
+    else if(game.battle)buildArena(scene,game.course)
+    else makePlatforms(scene,game.course,themes[theme])
+    this.hazards=game.battle||game.zombies?()=>{}:initHazards(scene,game.course)
     this.gates=game.course.gates.map(g=>gateArt(g,game.coop))
     const mat=new T.MeshBasicMaterial({color:0x2a132d,opacity:.25,transparent:true,depthWrite:false,map:shadowTex()})
     const plane=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2)
@@ -84,7 +88,7 @@ export class Screen {
     }
     for(const a of blocks)a.mesh=add(scene,a.lock?lockModel(a.p.w):a.prize?bonus():makeBrick(),a.x,a.y,a.z)
     for(const f of foes) {
-      f.mesh=add(scene,f.spec?(f.spec.kind==='captain'?captain():bossModel(f.spec.kind)):creature(f),f.x,f.y,f.z)
+      f.mesh=add(scene,f.soldier?sentry(f):game.zombies?zombie(f.type):f.spec?(f.spec.kind==='captain'?captain():bossModel(f.spec.kind)):creature(f),f.x,f.y,f.z)
       f.sh=shade(f===game.boss?3.8:1.37)
       if(f.keeper)f.key=add(scene,keeperBadge(),f.x,f.y+2.3,f.z)
       if(f.name)f.warn=add(scene,new T.Mesh(new T.TorusGeometry(.866,.058,6,32),new T.MeshBasicMaterial({color:0xff4634})),f.x,f.y,f.z)
@@ -157,6 +161,7 @@ export class Screen {
     if(zoom!==cam.zoom){cam.zoom=zoom;cam.updateProjectionMatrix()}
     this.beforeRender?.(game,cam,dt)
     this.sky(cam,time)
+    this.street?.(pos)
     this.hazards(game,cam)
     for(const update of this.gates)update(time)
     for(const p of course.platforms){
@@ -190,7 +195,7 @@ export class Screen {
       }
       if(!f.mesh.visible)continue
       f.mesh.position.set(f.x,f.y,f.z)
-      f.mesh.rotation.y=Math.atan2(pos.x-f.x,pos.z-f.z)
+      f.mesh.rotation.y=game.zombies?f.yaw||0:Math.atan2(pos.x-f.x,pos.z-f.z)
       f.mesh.userData.animate?.(time+f.phase,f.stage||1,f.charge||0)
       for(const [m,base] of f.materials)m.emissive.setRGB(4*f.flash,2.5*f.flash,1.75*f.flash).add(base)
       f.sh.position.set(f.x,f.p.y+.018,f.z)

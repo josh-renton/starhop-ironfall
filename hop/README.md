@@ -1,12 +1,28 @@
 # Starhop • Ironfall
 
-Open [Starhop.html](../Starhop.html) in Chrome or another WebGL 2 browser. Click **Play** to start, **Courses** to go straight to any of the nine courses, or **Multiplayer** to open a private room, alone or with friends. Solo play, music and sound effects work offline from the file. Rooms need the game served by its Node server: see [Rooms](#rooms) and [Hosting online](#hosting-online).
+Open [Starhop.html](../Starhop.html) in Chrome or another WebGL 2 browser. Click **Play** to start, **Courses** to go straight to any of the twelve courses, **Zombies** for solo survival, or **Multiplayer** to open a private room, alone or with friends. Solo play, music and sound effects work offline from the file. Rooms need the game served by its Node server: see [Rooms](#rooms) and [Hosting online](#hosting-online).
 
 ![The start of Ashfield Ridge](../previews/Starhop.jpg)
 
 ## How to play
 
 Follow the scrap, kill the boss and cross the checkered gate. Landing on a teal checkpoint island restores your hearts and sets your respawn point. The six longer courses have a second checkpoint before the boss. Once you land in the arena, you respawn there and the boss keeps any damage you dealt. Each course has three pink crystals. Look for small islands off to the side.
+
+Enemy patrols return during solo courses, Co-op and Race. The first reinforcements can appear after 14 seconds. Keepers and bosses stay defeated. Closed gates, walls, cargo, crates and moving barriers stop gunfire and shield targets from rocket blasts. The Arc Lance pierces enemies but stops at cover.
+
+### Ground missions in Solo, Co-op and Race
+
+The top row in **Courses** and the multiplayer course picker contains three continuous ground maps. You can walk through every building, shoot through open windows and take cover behind walls or trucks. Jumping and rocket jumps are disabled. Each soldier you eliminate returns three rifle rounds.
+
+Follow the gold marker on your minimap to eliminate the officer in each sector. In Co-op, stand on separate pads together to unlock the checkpoint. Clear the second checkpoint, defeat the boss and cross the extraction gate. Cyan dots mark teammates. Red dots show nearby enemies in sight.
+
+### Zombies and ground combat
+
+Pick **Zombies** on the title screen or in a multiplayer room. Walkers, runners and armored brutes hunt the nearest survivor. Waves grow larger, faster and tougher over time. Up to 24 zombies can be active at once. Clear every zombie to earn five seconds to regroup. Each kill returns three rifle rounds, and the next wave restores your hearts and grants 36 rounds, up to the reserve limit.
+
+Everyone has three lives. The team survives until the last player falls. The game saves your best solo wave for each map in this browser. Multiplayer results show the team total and individual kills.
+
+Both **Freight Yard** and **Cold Relay** are available in Zombies and Battle. They have continuous floors and ground-level pickups. Jumping and rocket jumps are disabled. Battle also keeps the original Crucible arena with spring islands.
 
 | Control | Action |
 | --- | --- |
@@ -48,11 +64,11 @@ When the rifle runs dry it switches to any special weapon that still has ammo. W
 
 ## Courses and Boss Rush
 
-Every course is reshaped each time you play: islands shift, rise or sink a little, widen and stretch, and one or two bonus islands with a supply crate appear beside the route. Pickups move too: scrap lies in a fresh pattern on each island (a line, a row, a diagonal or a hop arc), each crystal either stays in its usual hiding place or moves to another safe spot in the same third of the course, and the weapons, armour and their order change from map to map. Start, checkpoints, springs, moving islands and boss arenas stay as designed, so every jump remains within reach. Restarting a course keeps its map. In multiplayer the host picks the map and everyone gets the same one.
+The nine platform courses change with each run. The three ground missions keep their street plans. On the platform courses, islands shift, rise or sink a little, widen and stretch, and one or two bonus islands with a supply crate appear beside the route. Pickups move too: scrap lies in a fresh pattern on each island (a line, a row, a diagonal or a hop arc), each crystal either stays in its usual hiding place or moves to another safe spot in the same third of the course, and the weapons, armour and their order change from map to map. Start, checkpoints, springs, moving islands and boss arenas stay as designed, so every jump remains within reach. Restarting a course keeps its map. In multiplayer the host picks the map and everyone gets the same one.
 
 In a solo campaign run, choosing **Next course** carries your special weapons, armour and rifle reserve over and raises the threat tier by one. Each tier gives enemies 5% and bosses 6% more health, and makes them fire and move a little faster. Co-op teams that clear a course get the same. Picking a course from the menu starts a new run at tier 1. Boss Rush is unchanged.
 
-![The nine courses and their bosses](../previews/Starhop-Courses.jpg)
+![The nine platform courses and their bosses](../previews/Starhop-Courses.jpg)
 
 | Course | Difficulty | Boss | Watch for |
 | --- | --- | --- | --- |
@@ -65,6 +81,9 @@ In a solo campaign run, choosing **Next course** carries your special weapons, a
 | 3-1 Cinder Caldera | Expert | Cinderjaw | Eruptions and meteor showers |
 | 3-2 Blackout Grid | Extreme | Overload | Timed lasers and shifting gaps in volleys |
 | 3-3 Eclipse Citadel | Extreme | Umbra | Spiked belts, collapsing movers and overlapping attacks |
+| 4-1 Port Meridian | Regular | Gearhulk | Warehouses, stacked cargo and loading bays |
+| 4-2 Whiteout Base | Veteran | Frostfang | Open snowfields and corridors between research labs |
+| 4-3 Neon District | Elite | Overload | Hotel lobbies, neon alleys and crossing fire |
 
 For solo **Boss Rush**, choose **Courses** and switch to **Boss Rush**. Start with the Hive Matriarch to play all nine in order or pick any boss to practise. Each fight starts with three hearts. Losing them resets that boss to full health and the timer keeps running. A win takes you directly to the results, where you can choose the next boss or a rematch.
 
@@ -76,9 +95,9 @@ The browser stores times, scores, crystal records and settings locally when stor
 
 From the project root with Node.js and the existing npm dependencies installed, run `npm ci --prefix hop/online` once for the server packages. Then `node hop/build.mjs` rebuilds [Starhop.html](../Starhop.html), the single page for solo and multiplayer. Use `node hop/build.mjs --serve` to serve it with rooms at [127.0.0.1 on port 4174](http://127.0.0.1:4174/). The separate Skywild build is unchanged.
 
-Run `node tests/starhop.mjs` to simulate the campaign at 120 updates per second. It checks automatic reload, checkpoint recovery, 27 crystals, all 112 opponents including the nine bosses, Boss Rush, pickup placement, shields, each weapon's damage and the rocket jump. The driver uses player controls and reads object positions to guide its aim.
+Run `node tests/starhop.mjs` to simulate the platform courses at 120 updates per second and the ground missions at 60. It checks automatic reload, checkpoint recovery, 36 crystals, the original opponents and reinforcements, all nine bosses, zombie waves, ground combat, projectile cover, Boss Rush, pickup placement, shields, each weapon's damage and the rocket jump. The driver uses player controls and reads object positions to guide its aim.
 
-Run `node tests/starhop-online.mjs` to exercise the real server with local clients: private link-only rooms, solo starts, the code-guessing limit, the four-player cap, reconnects, co-op, races, two- and four-player battles, shared pickups and the hosted-mode address lock. Keep the computer awake while it runs (`caffeinate -i` on a Mac).
+Run `node tests/starhop-online.mjs` to exercise the real server with local clients: private link-only rooms, solo starts, the code-guessing limit, the four-player cap, reconnects, co-op, races, two- and four-player battles, shared pickups, three-player ground missions in both Co-op and Race and the hosted-mode address lock. Keep the computer awake while it runs (`caffeinate -i` on a Mac).
 
 The game uses Three.js, generated geometry, canvas textures and synthesized Web Audio. The combat look comes from [grit.js](grit.js): a grime shader on every lit surface and a final colour grade (bleach-bypass contrast, desaturation, vignette and film grain), plus weathered course palettes. Type uses condensed system fonts (DIN Condensed, Bahnschrift, Roboto Condensed or Impact), so nothing is embedded. Boss portraits in [portraits](portraits) are rendered from the models.
 
@@ -89,10 +108,10 @@ Ironfall is served from one public site. Playing with others, or by yourself on 
 1. Press **Multiplayer**, enter a callsign and press **Create a private room**. You host it.
 2. Send the invite link to the people you want in, with **Copy link** or the QR code. The link looks like `https://your-site/?room=K7PXQ2MZ9TBD`.
 3. Friends open the link and press **Join squad**. Anyone without the link can't find or join the room.
-4. The host picks **Co-op**, **Race** or **Battle**, the course, and whether rivals can hit each other in a race. Co-op and Race can start with just the host, so a room works solo too. Battle needs at least two players.
+4. The host picks **Co-op**, **Race**, **Battle** or **Zombies**, the course, and whether rivals can hit each other in a race. Co-op, Race and Zombies can start with just the host, so a room works solo too. Battle needs at least two players.
 5. Up to four players fit in a room, in every mode. People can join in the lobby or between rounds, not during one.
 
-In Co-op, link the gate pads, heal each other and take turns breaking boss shields, and everyone must finish. Alone, one pad opens the gate and you break every shield yourself. Clearing a course moves the squad to the next one, raises the threat tier and keeps everyone's loadout. In a Race, the first soldier through the checkered gate wins and everyone else has 30 seconds. In Battle, two to four soldiers fight free-for-all in the Crucible from separate spawns, and the last one standing wins. Everyone in a room shares the map, enemies, bonus blocks, switches, pickups and boss. Boss health scales with the number of players.
+In Co-op, link the gate pads, heal each other and take turns breaking boss shields, and everyone must finish. Alone, one pad opens the gate and you break every shield yourself. Clearing a course moves the squad to the next one, raises the threat tier and keeps everyone's loadout. In a Race, the first soldier through the checkered gate wins and everyone else has 30 seconds. In Battle, two to four soldiers fight free-for-all in the selected arena from separate spawns, and the last one standing wins. Everyone in a room shares the map, enemies, bonus blocks, switches, pickups and boss. Boss health scales with the number of players.
 
 Refreshing the page during a game rejoins the same seat within nine seconds. A room closes when its last player leaves, and its link stops working. The campaign and Boss Rush on the start screen still run entirely in the browser, with progress saved on the device.
 

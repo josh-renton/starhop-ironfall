@@ -1,3 +1,4 @@
+import {blocked} from './solids.js'
 // Each entry defines a readable silhouette, a distinct threat and a counter.
 export const species={
   sprout:['Grunt',2,.57,'Stomp or shoot'],
@@ -55,6 +56,10 @@ export function creaturePose(f,time){
   const u=(t%3.2)/3.2
   let dx=Math.sin(a)*sway,dz=0,h=0
   f.closed=false
+  if(f.soldier){
+    dx=.8*Math.sin(t*1.3)
+    f.stride=.49*Math.abs(Math.cos(t*1.3))
+  }
   if(k==='sprout')h=.09*Math.abs(Math.cos(t*6))
   if(k==='bee'||k==='owl'||k==='eye'||k==='puffer'){
     h=1.17+.49*Math.cos(t*2.1);dz=.54*Math.cos(a)
@@ -83,6 +88,27 @@ export function creaturePose(f,time){
 }
 export function creatureAttack(g,f,dt,distance){
   const k=f.kind
+  if(f.soldier){
+    f.firing=Math.max(0,(f.firing||0)-dt*6)
+    if(distance>28||g.pos.z<f.p.z-13||
+      blocked(g.course,{x:f.x,y:1.45,z:f.z},{x:g.pos.x,y:1.25,z:g.pos.z})){
+      f.charge=0;f.cool=Math.max(.63,f.cool);return
+    }
+    f.cool-=dt;f.charge=clamp(1-f.cool/.53)
+    if(f.cool>0)return
+    f.cool=(f.keeper?1.8:f.kind==='gunner'?2.75:2.45)-Math.min(.5,g.tier*.045)
+    f.charge=0;f.firing=1
+    const from=g.pos.clone().set(f.x,1.45,f.z)
+    const spread=f.kind==='gunner'?[-.115,0,.115]:f.keeper?[-.047,.047]:[0]
+    for(const a of spread){
+      const v=g.pos.clone().sub(from)
+      v.y+=1.2
+      v.normalize().applyAxisAngle(g.pos.clone().set(0,1,0),a).multiplyScalar(f.keeper?17:14)
+      g.shots.push({pos:from.clone(),v,life:2.4})
+    }
+    g.sound.play('danger')
+    return
+  }
   if(k==='sprout'||distance>15+Math.min(3,g.heat)||g.pos.z<f.p.z-6.2)return
   if(k==='hare'){
     f.charge=clamp((f.beat-.63)/.37)
@@ -117,7 +143,41 @@ export function creatureAttack(g,f,dt,distance){
     if(k==='eye')v.addScaledVector(g.vel.clone().setY(0),.29)
     const speed=k==='puffer'?5.8:k==='eye'?12.3+.2*Math.max(0,g.heat-8):Math.min(11.5,7+.35*g.heat)
     v.normalize().applyAxisAngle(g.pos.clone().set(0,1,0),angle).multiplyScalar(speed)
-    g.shots.push({pos:from.clone().addScaledVector(v,.06),v,life:3.7,seek:k==='puffer',speed,ice:k==='owl'})
+    g.shots.push({pos:from.clone(),v,life:3.7,seek:k==='puffer',speed,ice:k==='owl'})
   }
   g.sound.play('danger')
+}
+
+// Recycle ordinary patrols. Keepers, checkpoints and boss health never reset.
+// A deployment tuple also lets a reconnecting client restore the same patrol.
+export function deployPatrol(c,[i,index,dx,dz,id]){
+  const f=c.foes[i],p=c.platforms[index]
+  Object.assign(f,{p,dx,dz,x:p.x+dx,y:p.y,z:p.z+dz,generation:id,dead:false,hp:f.max,
+    cool:1.6,charge:0,cycle:0,flash:0,closed:false,lastBeat:0})
+}
+export function reinforce(c,time,team){
+  if((c.flat&&!c.operation)||c.battle||c.bossOnly||!team.length||time<(c.nextPatrol??14))return
+  c.nextPatrol=time+1
+  const alive=c.foes.filter(f=>f.hp>0)
+  if(alive.filter(f=>f.generation&&team.some(p=>Math.abs(p.z-f.p.z)<24)).length>=2+team.length)return
+  const available=c.foes.filter(f=>!f.hp&&!f.keeper&&!f.spec)
+  if(!available.length)return
+  const front=team.reduce((a,b)=>a.z<b.z?a:b)
+  const locked=c.gates.find(g=>g.guard.hp>0||c.coop&&!g.linked)
+  const sites=c.platforms.filter(p=>(!c.operation||p.patrol)&&!p.extra&&!p.start&&!p.spring&&!p.crumble&&!p.check&&!p.lock&&
+    (!locked||p.i<locked.p.i)&&!alive.some(f=>f.p===p&&!f.spec)&&
+    !p.sunk&&Math.abs(front.z-p.z)<19)
+  for(const p of sites.sort((a,b)=>Math.abs(front.z-10-a.z)-Math.abs(front.z-10-b.z))){
+    // Prefer close-range fighters while a boss is already firing volleys.
+    const melee=p.end?available.filter(f=>['sprout','bat','shell'].includes(f.kind)):[]
+    const options=melee.length?melee:available
+    const i=c.foes.indexOf(options[(c.deployments||0)%options.length])
+    const dx=c.operation?0:(i%2?1:-1)*(p.end?4.4:Math.min(1.4,p.w/2-.9)),dz=p.end?-2:0
+    if(team.some(pos=>Math.hypot(pos.x-p.x-dx,pos.z-p.z-dz)<6))continue
+    const data=[i,p.i,dx,dz,(c.foes[i].generation||0)+1]
+    deployPatrol(c,data)
+    c.deployments=(c.deployments||0)+1
+    c.nextPatrol=time+Math.max(5,9-team.length-.35*c.tier)
+    return data
+  }
 }
