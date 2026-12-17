@@ -98,14 +98,30 @@ function spawn(c,team){
     const [x,z]=entries[(h.serial+i)%entries.length],spot={x,z}
     if(team.some(p=>distance(p,spot)<10)||c.foes.some(f=>f.hp&&distance(f,spot)<1.8))continue
     const hp=[2,2,6][slot.type]+Math.min(6,Math.floor((h.wave-1)/3))
-    Object.assign(slot,{x,z,hp,max:hp,dead:false,generation:++h.serial,routeTime:0,flash:0})
+    Object.assign(slot,{x,z,y:0,vy:0,climb:0,wall:null,hp,max:hp,dead:false,generation:++h.serial,routeTime:0,flash:0})
     h.left--;h.wait=Math.max(.22,1.06-.068*h.wave-.12*(team.length-1))
     break
   }
 }
+// Zombies climb: anyone standing on cover or a wall gets scaled and followed.
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
+const inside=(q,x,z,pad=0)=>Math.abs(x-q.x)<=q.w/2+pad&&Math.abs(z-q.z)<=q.l/2+pad
+export const CLIMB_SPEED=[2.6,3.4,2]
+function terrain(c){
+  const walls=c.platforms.filter(p=>p.cover)
+  return {
+    walls,
+    // The block a player is standing on, if they are up on one.
+    perch:t=>(t.y??0)>.3?walls.find(q=>inside(q,t.x,t.z,.3)&&Math.abs(t.y-q.y)<.4)??null:null,
+    // Highest surface under a point that is not above the given height.
+    floor:(x,z,y)=>walls.reduce((top,q)=>q.y<=y+.05&&q.y>top&&inside(q,x,z,-.05)?q.y:top,0),
+    // A wall taller than the given height in the way of this point.
+    solid:(x,z,y)=>walls.some(q=>q.y>y+.05&&inside(q,x,z,.18))
+  }
+}
 export function advance(c,dt,team){
   if(!team.length||dt<=0)return
-  const h=c.horde,nav=navigation(c)
+  const h=c.horde,nav=navigation(c),land=terrain(c)
   h.wait-=dt
   if(!h.left&&!c.foes.some(f=>f.hp)){
     if(!h.rest){h.rest=true;h.wait=5}
@@ -115,15 +131,57 @@ export function advance(c,dt,team){
   if(h.left&&h.wait<=0)spawn(c,team)
   for(const f of c.foes){
     if(!f.hp)continue
-    const target=team.reduce((a,b)=>distance(a,f)<distance(b,f)?a:b)
+    f.y??=0
+    const reach=p=>distance(p,f)+Math.abs((p.y??0)-f.y)
+    const target=team.reduce((a,b)=>reach(a)<reach(b)?a:b)
+    // Scaling a wall: hands over the lip, then up onto the top.
+    if(f.climb){
+      const q=f.wall
+      f.y=Math.min(q.y,f.y+CLIMB_SPEED[f.type]*dt)
+      if(f.y>=q.y){
+        f.climb=0;f.wall=null
+        f.x=clamp(f.x,q.x-q.w/2+.3,q.x+q.w/2-.3);f.z=clamp(f.z,q.z-q.l/2+.3,q.z+q.l/2-.3)
+      }
+      continue
+    }
+    // Off an edge: fall to whatever is below.
+    const below=land.floor(f.x,f.z,f.y)
+    if(f.y>below){
+      f.vy=(f.vy||0)-16*dt;f.y=Math.max(below,f.y+f.vy*dt)
+      if(f.y===below)f.vy=0
+    }else f.vy=0
+    let goal=target
+    const perch=land.perch(target)
+    if(perch&&perch.y>f.y+.3){
+      // Head for the nearest side of the target's block and climb it.
+      const px=clamp(f.x,perch.x-perch.w/2,perch.x+perch.w/2),pz=clamp(f.z,perch.z-perch.l/2,perch.z+perch.l/2)
+      const gap=Math.hypot(f.x-px,f.z-pz)
+      if(gap<.95&&f.y===below){
+        f.climb=1;f.wall=perch;f.corner=null;f.yaw=Math.atan2(px-f.x,pz-f.z)
+        continue
+      }
+      const n=gap||1
+      goal={x:px+(f.x-px)/n*.75,z:pz+(f.z-pz)/n*.75}
+    }
+    if(f.y>.3){
+      // Up on a block: go straight for the target and drop off the edge if needed.
+      const d=distance(f,goal)
+      if(d<.85)continue
+      const dx=(goal.x-f.x)/d,dz=(goal.z-f.z)/d,step=Math.min(d,[2.85,4.65,2.3][f.type]*dt)
+      const x=clamp(f.x+dx*step,-24.9,24.9),z=clamp(f.z+dz*step,-29.9,29.9)
+      if(!land.solid(x,z,f.y)){f.x=x;f.z=z}
+      f.yaw=Math.atan2(dx,dz)
+      continue
+    }
     f.routeTime-=dt
     if(f.routeTime<=0||f.corner&&distance(f,f.corner)<.085){
-      f.corner=nav.corner(f,target);f.routeTime=.29
+      f.corner=nav.corner(f,goal);f.routeTime=.29
     }
-    const aim=f.corner||target,d=distance(f,aim)
+    const aim=f.corner||goal,d=distance(f,aim)
     const speed=[2.85,4.65,2.3][f.type]+Math.min(2.8,(h.wave-1)*.17)
     let step=Math.min(speed*dt,d)
-    if((!f.corner&&d<.85)||!d)continue
+    // Stop short of a player on the ground, but walk right up to a wall to climb it.
+    if((!f.corner&&d<(goal===target?.85:.05))||!d)continue
     let dx=(aim.x-f.x)/d,dz=(aim.z-f.z)/d
     for(const other of c.foes){
       if(other===f||!other.hp)continue
@@ -145,7 +203,7 @@ export function swarmFrame(c){
   const {wave,kills,left,wait,rest}=c.horde
   const active=[]
   c.foes.forEach((f,i)=>{
-    if(f.hp)active.push([i,f.generation,Math.round(f.x*100),Math.round(f.z*100),Math.round(f.yaw*100)||0,f.hp])
+    if(f.hp)active.push([i,f.generation,Math.round(f.x*100),Math.round(f.z*100),Math.round(f.yaw*100)||0,f.hp,Math.round((f.y||0)*100),f.climb?1:0])
   })
   return {wave,kills,left,rest:rest?Math.ceil(wait):0,active}
 }
@@ -153,9 +211,9 @@ export function syncSwarm(c,frame){
   const {wave,kills,left,rest,active}=frame
   Object.assign(c.horde,{wave,kills,left,rest,wait:rest})
   for(const f of c.foes){f.dead=true;f.hp=0}
-  for(const [i,id,x,z,yaw,hp] of active){
+  for(const [i,id,x,z,yaw,hp,y=0,climb=0] of active){
     const f=c.foes[i]
-    if(f.generation!==id)Object.assign(f,{x:x/100,z:z/100,generation:id,max:hp,flash:0})
-    Object.assign(f,{dead:false,hp,tx:x/100,tz:z/100,yaw:yaw/100})
+    if(f.generation!==id)Object.assign(f,{x:x/100,z:z/100,y:y/100,generation:id,max:hp,flash:0})
+    Object.assign(f,{dead:false,hp,tx:x/100,tz:z/100,ty:y/100,yaw:yaw/100,climb})
   }
 }

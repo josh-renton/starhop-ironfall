@@ -1,6 +1,7 @@
 import {buildOperation,sentry} from './operation-art.js'
 import {creature,keeperBadge} from './critters.js'
 import {buildArena,gateArt,buildField,zombie} from './mode-art.js'
+import {createGore} from './gore.js'
 import * as T from 'three'
 import {backdrop,makePlatforms,themes,makeBrick} from './garden.js'
 import {coin,gem,bonus,spring,arch,captain,glob} from './toys.js'
@@ -92,6 +93,7 @@ export class Screen {
       f.sh=shade(f===game.boss?3.8:1.37)
       if(f.keeper)f.key=add(scene,keeperBadge(),f.x,f.y+2.3,f.z)
       if(f.name)f.warn=add(scene,new T.Mesh(new T.TorusGeometry(.866,.058,6,32),new T.MeshBasicMaterial({color:0xff4634})),f.x,f.y,f.z)
+      if(game.zombies)f.mesh.rotation.order='YXZ'
       f.materials=[]
       f.mesh.traverse(obj=>{
         if(obj.material?.emissive){obj.material=obj.material.clone();f.materials.push([obj.material,obj.material.emissive.clone()])}
@@ -99,6 +101,7 @@ export class Screen {
     }
     this.fragments=new T.InstancedMesh(new T.BoxGeometry(1,1,.28),new T.MeshBasicMaterial(),360)
     this.fragments.frustumCulled=false;scene.add(this.fragments);this.bits=[]
+    this.gore=game.zombies?createGore(scene,this):null
     this.bubbles=[]
     for(let i=0;i<18;i++) {
       // A hot tracer: white-gold core inside an orange glow.
@@ -196,10 +199,15 @@ export class Screen {
       if(!f.mesh.visible)continue
       f.mesh.position.set(f.x,f.y,f.z)
       f.mesh.rotation.y=game.zombies?f.yaw||0:Math.atan2(pos.x-f.x,pos.z-f.z)
-      f.mesh.userData.animate?.(time+f.phase,f.stage||1,f.charge||0)
-      for(const [m,base] of f.materials)m.emissive.setRGB(4*f.flash,2.5*f.flash,1.75*f.flash).add(base)
-      f.sh.position.set(f.x,f.p.y+.018,f.z)
+      f.mesh.userData.animate?.(time+f.phase,f.stage||1,game.zombies?f.climb||0:f.charge||0)
+      // Zombies flash blood-red when hit; everything else flashes white-hot.
+      for(const [m,base] of f.materials){
+        if(game.zombies)m.emissive.setRGB(3.6*f.flash,.1*f.flash,.06*f.flash).add(base)
+        else m.emissive.setRGB(4*f.flash,2.5*f.flash,1.75*f.flash).add(base)
+      }
+      f.sh.position.set(f.x,(game.zombies?f.y||0:f.p.y)+.018,f.z)
     }
+    this.gore?.update(game,dt,pos)
     for(const a of course.blocks){
       a.mesh.visible=!a.gone&&nearby(a)
       a.mesh.position.y=a.y+.24*Math.sin((a.bump||0)*Math.PI)

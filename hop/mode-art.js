@@ -203,13 +203,20 @@ export function zombie(type){
     limbs.push({arm,leg,s})
   }
   root.scale.setScalar([1,.9,1.25][type])
-  root.userData.animate=t=>{
-    const stride=Math.sin(t*[6,10,5][type])
+  // While climbing, arms reach up over the lip in turn and the legs scrabble.
+  root.userData.animate=(t,_,climb=0)=>{
+    const stride=Math.sin(t*[6,10,5][type]*(climb?1.7:1))
     body.rotation.z=eyes.rotation.z=stride*.043
     for(const {arm,leg,s} of limbs){
-      leg.rotation.x=s*stride*.48
-      arm.rotation.x=.24+s*(.19+.25*stride)
-      arm.rotation.y=s*.11
+      if(climb){
+        leg.rotation.x=s*stride*.75-.35
+        arm.rotation.x=-1.6+s*stride*.4
+        arm.rotation.y=0
+      }else{
+        leg.rotation.x=s*stride*.48
+        arm.rotation.x=.24+s*(.19+.25*stride)
+        arm.rotation.y=s*.11
+      }
     }
   }
   return root

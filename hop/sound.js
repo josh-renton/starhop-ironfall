@@ -5,6 +5,8 @@
 const minor = [0, 2, 3, 5, 7, 8, 10]
 const phrygian = [0, 1, 3, 5, 7, 8, 10]
 const harmonic = [0, 2, 3, 5, 7, 8, 11]
+// Locrian: a flat second and a tritone where the fifth should be.
+const locrian = [0, 1, 3, 5, 6, 8, 10]
 
 // A slow, low horn call.
 const call = [
@@ -28,6 +30,15 @@ const dirge = [
   '1-------', '2---1---', '7-------', '1-------'
 ]
 
+// Survival horror: a creeping figure that keeps leaning on the flat second.
+const creep = [
+  '1-------', '........', '2-------', '........',
+  '1---.5--', '........', '1---2---', '........',
+  '5-------', '........', '4---2---', '........',
+  '1-------', '........', '2---1---', '........'
+]
+
+export const HORROR = 9
 const scores = [
   { // Meadow · a dusty march
     root: 62, scale: minor, tempo: 112, swing: .5, chords: '1164116511641465',
@@ -64,6 +75,10 @@ const scores = [
   { // Eclipse · a funeral drone with a distant echo
     root: 63, scale: harmonic, tempo: 92, swing: .5, chords: '1145116511641571',
     lead: dirge, bass: '1.....5.', drums: 'T...t...'
+  },
+  { // Zombies · a heartbeat, a sick drone and things moving in the dark
+    root: 50, scale: locrian, tempo: 66, swing: .5, chords: '1111211151112111',
+    lead: creep, bass: '1.......', drums: 'k.k.....'
   }
 ]
 
@@ -83,7 +98,7 @@ const battle = {
 
 const hz = midi => 440 * 2 ** ((midi - 69) / 12)
 const minInterval = {
-  land: .125, empty: .24, punch: .3, danger: .20, reload: .75, warn: .48,
+  land: .125, empty: .24, flesh: .05, splatter: .08, punch: .3, danger: .20, reload: .75, warn: .48,
   shield: .16, break: .32, boom: .07, shieldHit: .12, swap: .08, wave: .34, boost: .28, bossDown: 1, phase: .55
 }
 
@@ -241,7 +256,7 @@ export function createAudio() {
     const bassLine = phase ? song.bass[phase - 1] : song.bass
     const drums = phase ? song.drums[phase - 1] : song.drums
     const style = phase ? 'battle' : level
-    const soft = style === 3 || style === 8
+    const soft = style === 3 || style === 8 || style === HORROR
 
     // A low, slowly opening drone on the chord root and fifth.
     if (i === 0) {
@@ -307,6 +322,23 @@ export function createAudio() {
         // A distant bell toll.
         if (i === 0 && bar % 4 === 0) clank(t, hz(degree(chord) - 12), 2.6, .012, left)
         break
+      case HORROR: {
+        const low = degree(1)
+        // A second drone a semitone up, beating against the first.
+        if (i === 0 && bar % 2 === 0) horn(t, hz(low - 24) * 1.0595, beat * 9, .015, right, beat * 6, beat * 2, 1.6)
+        // A low groan sliding down.
+        if (i === 4 && bar % 4 === 1) tone(t, hz(low - 17), beat * 3, .022, 'sawtooth', hz(low - 23), left, beat, .4)
+        // Metal dragged across concrete.
+        if (i === 6 && bar % 4 === 2) puff(t, 2600, beat * 2.5, .02, left, 900, beat * .8, 'bandpass', 6)
+        // A thin whistle high above, falling out of tune.
+        if (i === 2 && bar % 8 === 6) tone(t, hz(degree(5) + 12), beat * 4, .007, 'sine', hz(degree(5) + 10), right, beat * 2, .6)
+        // A broken music box, slightly sharp.
+        if (bar % 8 >= 4 && i % 4 === 1 && (bar + i) % 3 === 0) {
+          const f = hz(degree(chord + 4) + 24) * 1.013
+          tone(t, f, .9, .006, 'triangle', f * .997, right)
+        }
+        break
+      }
       case 'battle':
         if (phase >= 2 && i === 0 && bar % 2 === 0) {
           // Brass stabs on the downbeat.
@@ -550,6 +582,20 @@ export function createAudio() {
         tone(t, 90, 1.1, .16, 'sine', 30, effects, .2)
         for (let i = 0; i < 7; i++) clank(t + .15 + i * .11 + Math.random() * .05, 260 + Math.random() * 500, .2, .03)
         chord(t + .55, root, 1.6, .03, .7)
+        break
+      case 'flesh':
+        // A round into a zombie: a wet slap with a dull thud under it.
+        puff(t, 520 * pitch, .12, .16, effects, 160, .001, 'lowpass', 2.5)
+        puff(t, 1700, .05, .07, effects, 700, .001, 'bandpass', 3)
+        tone(t, 120 * pitch, .1, .1, 'sine', 55)
+        break
+      case 'splatter':
+        // A zombie going down: a burst of gore, a crack and a heavy, wet collapse.
+        puff(t, 900, .28, .2, effects, 140, .002, 'lowpass', 1.8)
+        puff(t, 2400, .08, .08, effects, 900, .001, 'bandpass', 2)
+        tone(t, 95 * pitch, .3, .16, 'sine', 38)
+        puff(t + .32, 400, .22, .12, effects, 90, .01, 'lowpass', 1.2)
+        tone(t + .32, 70, .2, .1, 'sine', 40)
         break
       case 'pop':
         // An enemy blown apart: a wet crunch with a thump.

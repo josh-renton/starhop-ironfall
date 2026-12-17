@@ -2,6 +2,7 @@ import {Vector3,Ray,Sphere,Euler,MathUtils} from 'three'
 import {solidHit,blocked} from './solids.js'
 import {advance,deployment} from './survival.js'
 import {creaturePose,creatureAttack,reinforce} from './creatures.js'
+import {HORROR} from './sound.js'
 import {LIVES,spawnPoint} from './rules.js'
 import {generate,courses} from './levels.js'
 import {platforms,encounter} from './obstacles.js'
@@ -54,7 +55,7 @@ export class Game {
     this.total=this.course.items.filter(o=>o.type==='coin').length+3*this.course.blocks.filter(b=>b.prize).length
     this.reset();this.patrol(0)
     if(run.carry)this.equip(run.carry)
-    this.sound.setLevel(this.course.level?.themeIndex??index);this.view.load(this)
+    this.sound.setLevel(this.zombies?HORROR:this.course.level?.themeIndex??index);this.view.load(this)
   }
   // The weapons, armour and rifle rounds that travel to the next course.
   loadout(){
@@ -222,7 +223,8 @@ export class Game {
     if(reply&&!reply.mine){
       f.flash=.14
       if(f.hp<=0){
-        f.dead=true;this.view.spray(f.x,f.y+f.r,f.z,24)
+        // Zombie blood and bodies come from the renderer's gore effects.
+        f.dead=true;if(!this.zombies)this.view.spray(f.x,f.y+f.r,f.z,24)
         if(f===this.boss){this.shots=[];this.event('notice','Gate open!',1.6)}
       }
       return
@@ -230,8 +232,8 @@ export class Game {
     f.flash=.14;this.hit=.155
     this.popped=f.hp<=0
     if(!this.popped){
-      this.sound.play('hit')
-      this.view.spray(f.x,f.y+f.r,f.z,6,cyan,.42)
+      this.sound.play(this.zombies?'flesh':'hit')
+      if(!this.zombies)this.view.spray(f.x,f.y+f.r,f.z,6,cyan,.42)
       return
     }
     f.dead=true;this.pops++
@@ -245,8 +247,8 @@ export class Game {
     const pts=f===this.boss?1500:(stomp?150:100)*this.chain
     this.score+=pts
     this.event('points','+'+pts+(stomp?'  STOMP':this.chain>1?'  ×'+this.chain:''))
-    this.sound.play(stomp?'stomp':'pop')
-    this.view.spray(f.x,f.y+f.r,f.z,f===this.boss?96:24,undefined,f===this.boss?1.6:1)
+    this.sound.play(this.zombies?'splatter':stomp?'stomp':'pop')
+    if(!this.zombies)this.view.spray(f.x,f.y+f.r,f.z,f===this.boss?96:24,undefined,f===this.boss?1.6:1)
     if(this.chain===3&&f!==this.boss){
       this.rush=6;this.reload=0;this.ammo=CAPACITY
       this.sound.play('bonus');this.event('notice','Adrenaline!',1.15)
@@ -488,11 +490,13 @@ export class Game {
       if(f.dead)continue
       if(this.net&&f.tx!=null){
         const t=1-Math.exp(-28*dt)
-        f.x+=(f.tx-f.x)*t;f.z+=(f.tz-f.z)*t
+        f.x+=(f.tx-f.x)*t;f.z+=(f.tz-f.z)*t;f.y+=((f.ty??0)-(f.y??0))*t
       }
       f.flash=Math.max(0,f.flash-dt)
-      if(this.pos.y<f.r*1.92&&Math.hypot(f.x-this.pos.x,f.z-this.pos.z)<f.r+.51&&
-        !blocked(c,{x:f.x,y:1,z:f.z},{x:this.pos.x,y:this.pos.y+1,z:this.pos.z}))this.hurt()
+      // A zombie that has climbed up to you can reach you there too.
+      const fy=f.y||0
+      if(!f.climb&&this.pos.y<fy+f.r*1.92&&this.pos.y+1.2>fy&&Math.hypot(f.x-this.pos.x,f.z-this.pos.z)<f.r+.51&&
+        !blocked(c,{x:f.x,y:fy+1,z:f.z},{x:this.pos.x,y:this.pos.y+1,z:this.pos.z}))this.hurt()
     }
   }
   patrol(dt){
