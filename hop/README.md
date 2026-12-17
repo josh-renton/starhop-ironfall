@@ -20,6 +20,7 @@ Follow the scrap, kill the boss and cross the checkered gate. Landing on a teal 
 | Q | Swap back to your last weapon |
 | X | Face forward again |
 | M | Mute or unmute everything |
+| V | Push to talk in a multiplayer room (once voice chat is on) |
 | Esc or P | Pause: music and effects volume, look speed, controls, courses, or back to the main menu |
 
 If the browser leaves your pointer free, drag to look or use the arrow keys. On a touch screen, move with the left stick, swipe to look and tap the arrows to jump. Hold the trigger button to fire and drag on it to adjust your aim. The sight button toggles zoom.
@@ -91,6 +92,8 @@ Ironfall is served from one public site. Playing with others, or by yourself on 
 3. Friends open the link and press **Join squad**. Anyone without the link can't find or join the room.
 4. The host picks **Co-op**, **Race** or **Battle**, the course, and whether rivals can hit each other in a race. Co-op and Race can start with just the host, so a room works solo too. Battle needs at least two players.
 5. Up to four players fit in a room, in every mode. People can join in the lobby or between rounds, not during one.
+
+**Voice chat** is off until each player turns it on, from the pause menu or the room screen; only then does the browser ask for the microphone. Hold V (or the talk button on a touch screen) to speak. Voice is relayed through the game server as 16 kHz mu-law audio, about 16 KB/s per person talking, and only between players who have it on. A mic icon marks them in the room list and lights up while they talk. It needs the https site; plain-http Wi-Fi play cannot use the microphone.
 
 In Co-op, link the gate pads, heal each other and take turns breaking boss shields, and everyone must finish. Alone, one pad opens the gate and you break every shield yourself. Clearing a course moves the squad to the next one, raises the threat tier and keeps everyone's loadout. In a Race, the first soldier through the checkered gate wins and everyone else has 30 seconds. In Battle, two to four soldiers fight free-for-all in the Crucible from separate spawns, and the last one standing wins. Everyone in a room shares the map, enemies, bonus blocks, switches, pickups and boss. Boss health scales with the number of players.
 

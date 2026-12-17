@@ -37,6 +37,9 @@ export const CODE=new RegExp('^['+ALPHABET+']{'+CODE_LENGTH+'}$')
 const makeCode=()=>Array.from({length:CODE_LENGTH},()=>ALPHABET[randomInt(ALPHABET.length)]).join('')
 // A socket that keeps asking for rooms that don't exist is probing for codes.
 const MAX_MISSES=12
+// Voice arrives as binary frames of 16 kHz mu-law audio (16 KB/s while talking).
+// Each socket may send up to 24 KB/s with a short burst; extra frames are dropped.
+const VOICE_FRAME=1200,VOICE_RATE=24,VOICE_BURST=24000
 const gamePage=new URL('../../Starhop.html',import.meta.url)
 
 export async function host({online=true,address,port,publicOrigin,trustProxy=false,
@@ -147,11 +150,16 @@ export async function host({online=true,address,port,publicOrigin,trustProxy=fal
   sockets.on('connection',ws=>{
     ws.alive=true;ws.misses=0;ws.on('pong',()=>ws.alive=true)
     ws.on('error',()=>ws.terminate())
-    let budget=160,last=Date.now()
+    let budget=160,last=Date.now(),voice=VOICE_BURST,voiceAt=Date.now()
     ws.on('message',(raw,binary)=>{
       const now=Date.now()
+      if(binary){
+        voice=Math.min(VOICE_BURST,voice+(now-voiceAt)*VOICE_RATE)-Math.max(200,raw.length);voiceAt=now
+        if(raw.length<=VOICE_FRAME&&voice>=0)ws.room?.voice(ws,raw)
+        return
+      }
       budget=Math.min(160,budget+(now-last)*.095)-1;last=now
-      if(binary||budget<0){ws.close(1008);return}
+      if(budget<0){ws.close(1008);return}
       let data
       try{data=JSON.parse(raw.toString())}catch{ws.close(1007);return}
       route(ws,data)

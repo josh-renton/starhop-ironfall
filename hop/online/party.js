@@ -27,14 +27,14 @@ function address(code){
   return url
 }
 
-export function createParty({game:g,view,sound,load,play,release,unlockMouse,closeMenu,feedback,mobile,paused,locked,toSolo}){
+export function createParty({game:g,view,sound,voice,voiceChat,setVoiceChat,load,play,release,unlockMouse,closeMenu,feedback,mobile,paused,locked,toSolo}){
   let ws,offset=0,room=empty()
   let me=null,token,restore=null,current=null,joining=false,lastUpdate=0,lastCount,prevRank='',showAt=0
   let healUntil=0,online=false,lastFrames=[],hasClock=false,pingSeen=false
   // The lobby is a screen of its own. Closing it disconnects and returns to solo.
   let opened=false,wanted=null,notice=''
   const runners=[],labelPoint=new Vector3()
-  const app={inLobby:false,racing:false,tick,finish,leave,exit:()=>close(),returnToLobby,pauseMenu,open,
+  const app={inLobby:false,racing:false,tick,finish,leave,exit:()=>close(),returnToLobby,pauseMenu,open,voiceChanged,
     get opened(){return opened},
     lost:fall=>send('lost',{fall,lives:g.lives}),
     shieldTurn:()=>g.coop&&room.turn===me&&room.players.length>1,
@@ -133,7 +133,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       $('slots').replaceChildren()
       for(const [index,p] of list.entries()){
         const row=document.createElement('div')
-        row.className='runner'
+        row.className='runner'+(p.voice?' voice':'');row.dataset.id=p.id
         row.innerHTML=(after&&race?'<span>'+(index+1)+'.</span>':'')+suit(p.id)+'<b></b><small></small>'
         row.querySelector('b').textContent=p.name+(me===p.id?' (you)':'')
         row.querySelector('small').textContent=!p.connected?'Rejoining…':!after?room.host===p.id?'Host':'Ready':
@@ -154,6 +154,8 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
         b.classList.toggle('selected',i===room.course)
         b.setAttribute('aria-pressed',String(i===room.course))
       }
+      text('voiceToggle',voice.enabled?'Voice chat on  ·  hold V to talk':'Voice chat off')
+      $('voiceToggle').setAttribute('aria-pressed',String(voice.enabled))
       $('tags').hidden=!race
       $('tags').disabled=!host;$('tags').setAttribute('aria-pressed',String(room.tags))
       $('teamInfo').hidden=!coop
@@ -309,9 +311,19 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       }
     }
   }
+  // Tell the room whether this player has voice chat on, so the server only
+  // relays voice between players who chose it.
+  function voiceChanged(error=''){
+    if(error&&app.inLobby)notice=error
+    if(me!==null)send('voice',{on:voice.enabled})
+    if(!voice.enabled)voice.talk(false)
+    if(app.inLobby)paintRoom()
+  }
+  voice.attach(bytes=>{if(online&&me!==null&&ws.bufferedAmount<32000)ws.send(bytes)})
   function connect(){
     if(!opened||ws||!/^https?:$/.test(location.protocol))return
     const s=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/play')
+    s.binaryType='arraybuffer'
     s.onopen=()=>{
       online=true;hasClock=false;pingSeen=false
       $('reconnect').hidden=true;emitPing()
@@ -321,6 +333,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       paintRoom()
     }
     s.onmessage=({data})=>{
+      if(typeof data!=='string'){voice.receive(data);return}
       const m=JSON.parse(data)
       if(m.type==='pong'){
         const delta=m.now-(performance.now()+m.echo)*.5
@@ -329,6 +342,9 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
         me=m.id;token=m.token;restore=m.restore;joining=false;notice='';wanted=m.room
         seat.set({room:m.room,token})
         history.replaceState(null,'',address(m.room))
+        // Someone who turned voice chat on before gets it back on joining.
+        if(voiceChat()&&!voice.enabled)setVoiceChat(true)
+        else voiceChanged()
       }else if(m.type==='left'){
         current=me=token=null;joining=false;seat.set(null);showLobby();paintRoom()
       }else if(m.type==='missing'||m.type==='closed'){
@@ -369,6 +385,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     seat.set(null);token=null
   }
   function leave(){
+    voice.disable()
     send('leave');forget();me=null;current=null;room=empty();wanted=null
     history.replaceState(null,'',address(null))
     showLobby();paintRoom()
@@ -385,6 +402,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     if(ws&&online&&wanted)send('peek',{v:VERSION,room:wanted})
   }
   function close(){
+    voice.disable()
     if(me!==null)send('leave')
     forget();me=current=null;opened=false;wanted=null;room=empty();document.body.classList.remove('party')
     app.inLobby=app.racing=false;g.net=null;view.overview=false
@@ -507,7 +525,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       labelPoint.copy(r.pos);labelPoint.y+=2.23;labelPoint.project(cam)
       r.label.hidden=(g.battle&&obstructed(g.course.platforms,cam.position.toArray(),[s.pos[0],s.pos[1]+1.65,s.pos[2]]))||labelPoint.z>=1||labelPoint.z<0||Math.abs(labelPoint.x)>.95||Math.abs(labelPoint.y)>.87||d>29||fade<.21
       if(!r.label.hidden){
-        r.label.textContent=p.name+(g.coop?'  '+'♥'.repeat(s.heart):g.battle&&s.safeUntil>serverNow()?'  ◈':'')+(s.shield?'  ⛨'+s.shield:'')
+        r.label.textContent=(voice.talking(r.player)?'🎙 ':'')+p.name+(g.coop?'  '+'♥'.repeat(s.heart):g.battle&&s.safeUntil>serverNow()?'  ◈':'')+(s.shield?'  ⛨'+s.shield:'')
         r.label.style.left=(50+labelPoint.x*50)+'%';r.label.style.top=(50-labelPoint.y*50)+'%'
       }
     }
@@ -547,6 +565,24 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     else{sound.unlock();send('start')}
   }
   $('tags').onclick=()=>send('select',{tags:!room.tags})
+  $('voiceToggle').onclick=()=>{$('voiceToggle').disabled=true;setVoiceChat(!voice.enabled).finally(()=>$('voiceToggle').disabled=false)}
+  // Push to talk: hold V, or hold the talk button on a touch screen.
+  const typing=e=>/^(INPUT|TEXTAREA)$/.test(e.target?.tagName)
+  addEventListener('keydown',e=>{if(e.code==='KeyV'&&!e.repeat&&!typing(e)&&me!==null)voice.talk(true)})
+  addEventListener('keyup',e=>{if(e.code==='KeyV')voice.talk(false)})
+  addEventListener('blur',()=>voice.talk(false))
+  const talk=$('talk')
+  if(mobile.matches)talk.querySelector('span').textContent='Hold to talk'
+  talk.onpointerdown=e=>{e.preventDefault();talk.setPointerCapture(e.pointerId);voice.talk(true)}
+  talk.onlostpointercapture=()=>voice.talk(false)
+  setInterval(()=>{
+    talk.hidden=!opened||me===null||!voice.enabled
+    talk.classList.toggle('live',voice.live)
+    for(const row of $('slots').children){
+      const id=+row.dataset.id
+      row.classList.toggle('talking',id===me?voice.live:voice.talking(id))
+    }
+  },120)
   for(const [i,c] of courses.entries()){
     const button=document.createElement('button')
     button.dataset.stage=i

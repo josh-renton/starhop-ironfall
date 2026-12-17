@@ -33,6 +33,7 @@ async function connect(name, token, version = VERSION, room = roomCode) {
     for (;;) {
       const {value, done} = await stream.next()
       assert.ok(!done, name + ' lost connection waiting for ' + type)
+      if (value[1]) continue // voice frames are binary
       const msg = JSON.parse(value[0])
       if (msg.type === 'error' && type !== 'error') assert.fail(name + ' received ' + msg.message)
       if (msg.type === type && matches(msg)) return msg
@@ -268,6 +269,44 @@ try {
   for (let i = 0; i < 14; i++) prober.ws.send(JSON.stringify({type: 'peek', v: VERSION, room: 'BBBBBBBBBBB' + 'CDFGHJKLMNPQRS'[i]}))
   await closed
   console.log('Passed private link-only rooms, solo start, probing limit, separate rooms and closing empty rooms')
+
+  // Voice chat is opt-in: frames are relayed, tagged with the speaker, only
+  // between players who turned it on, and a flood is trimmed, not fatal.
+  const talker = await join('Talker', undefined, 'NEW')
+  const listener = await join('Listener', undefined, talker.code)
+  const bystander = await join('Bystander', undefined, talker.code)
+  const heard = c => {const got = []; c.ws.on('message', (d, binary) => binary && got.push(d)); return got}
+  const toListener = heard(listener), toBystander = heard(bystander), toTalker = heard(talker)
+  const settle = async c => {c.send('ping', {echo: 'voice'}); await c.receive('pong', m => m.echo === 'voice')}
+  talker.ws.send(Buffer.alloc(640, 7))
+  await settle(talker)
+  assert.equal(toListener.length, 0, 'no voice before anyone opts in')
+  talker.send('voice', {on: true})
+  listener.send('voice', {on: true})
+  const voiced = await bystander.room(r => r.players.filter(p => p.voice).length === 2)
+  assert.deepEqual(voiced.players.filter(p => p.voice).map(p => p.id).sort(), [talker.id, listener.id].sort())
+  const clip = Buffer.from(Array.from({length: 640}, (_, i) => i % 256))
+  talker.ws.send(clip)
+  await settle(talker);await settle(listener);await settle(bystander)
+  assert.equal(toListener.length, 1)
+  assert.equal(toListener[0][0], talker.id, 'frames carry the speaker id')
+  assert.ok(toListener[0].subarray(1).equals(clip))
+  assert.equal(toBystander.length, 0, 'voice skips players who left it off')
+  assert.equal(toTalker.length, 0, 'speakers do not hear themselves')
+  talker.ws.send(Buffer.alloc(1500, 1))
+  for (let i = 0; i < 80; i++) talker.ws.send(Buffer.alloc(1000, 2))
+  await settle(talker);await settle(listener)
+  assert.equal(talker.ws.readyState, 1, 'a voice flood is trimmed without closing the socket')
+  assert.ok(toListener.length > 10 && toListener.length < 40, 'flood trimmed to the voice budget: ' + toListener.length)
+  assert.ok(toListener.every(f => f.length <= 1201), 'oversized frames are dropped')
+  listener.send('voice', {on: false})
+  await talker.room(r => r.players.filter(p => p.voice).length === 1)
+  const before = toListener.length
+  talker.ws.send(clip)
+  await settle(talker);await settle(listener)
+  assert.equal(toListener.length, before, 'turning voice off stops it')
+  for (const c of [talker, listener, bystander]) c.ws.close()
+  console.log('Passed opt-in voice relay, speaker tags, budget and switching voice off')
 
   first.send('select', {mode:'race',course: 8, tags: false})
   await first.room(r => r.course === 8 && r.tags === false)

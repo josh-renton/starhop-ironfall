@@ -41,7 +41,7 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
   }
   function room(){
     return {type:'room',code,visibility,course,seed,tier,mode,phase,round,start,end,result,turn,tags:mode==='race'?tags:mode==='battle',host:leader,now:Date.now(),
-      players:current().map(p=>({id:p.id,name:p.name,connected:!!p.ws,finish:p.finish,check:p.check,post:p.post,
+      players:current().map(p=>({id:p.id,name:p.name,connected:!!p.ws,voice:!!p.voice,finish:p.finish,check:p.check,post:p.post,
         side:p.side,lives:p.lives,heart:p.state.heart,ready:p.ready,helps:p.helps})),
       gates:world?.gates.map(g=>({linked:g.linked,pads:g.pads})),
       boss:world?{stage:world.boss.stage,mask:world.boss.mask,max:world.boss.max}:null,
@@ -104,7 +104,7 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
       if(players.size>=cap())return error('All spots are taken.')
       if(phase==='racing')return error('This round is under way. You can join as soon as it ends.')
       const id=[0,1,2,3].find(n=>!players.has(n))
-      p={id,name:safeName(m.name,id),token:randomBytes(24).toString('hex')}
+      p={id,name:safeName(m.name,id),token:randomBytes(24).toString('hex'),voice:false}
       initPlayer(p)
       players.set(id,p)
       if(leader===null)leader=id
@@ -138,6 +138,8 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
     const p=ws.player
     if(!p)return
     if(m.type==='leave'){drop(p);send(ws,{type:'left'});return}
+    // Voice chat is opt-in: only players who switched it on send or receive it.
+    if(m.type==='voice'){p.voice=m.on===true;emit();return}
     if(p.id===leader){
       if(m.type==='select'&&phase==='lobby'){
         if(typeof m.mode==='string'&&Object.hasOwn(MODES,m.mode))mode=m.mode
@@ -236,6 +238,15 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
       b.used=true;broadcast({type:'block',id:p.id,i:m.i,round},true)
     }
   }
+  // Relay a voice frame to the other players who have voice chat on, tagged with the speaker.
+  function voice(ws,data){
+    const p=ws.player
+    if(!p?.voice||players.get(p.id)!==p)return
+    const frame=Buffer.concat([Buffer.from([p.id]),data])
+    for(const q of players.values()){
+      if(q!==p&&q.voice&&q.ws?.readyState===1&&q.ws.bufferedAmount<64000)q.ws.send(frame)
+    }
+  }
   function watch(ws){
     if(ws.room&&ws.room!==api)ws.room.unwatch(ws)
     ws.room=api;watchers.add(ws);send(ws,room())
@@ -261,7 +272,7 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
     for(const s of watchers){send(s,{type:'closed',code});s.room=null;s.player=null}
     watchers.clear()
   }
-  const api={code,watch,unwatch,join,handle,tick,close,get size(){return players.size},
+  const api={code,watch,unwatch,join,handle,voice,tick,close,get size(){return players.size},
     get open(){return phase==='lobby'&&players.size<cap()}}
   return api
 }

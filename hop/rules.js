@@ -2,7 +2,7 @@
 import {stockArena} from './arsenal.js'
 export const LIVES=3
 export const MODES={coop:'Co-op',race:'Race',battle:'Battle'}
-export const VERSION=8
+export const VERSION=9
 export const arenaTheme=7
 export const padX=1.78,padZ=.65,padRadius=1.15
 export function onPad(pos,p,side){
