@@ -1,6 +1,7 @@
 import {createParty} from './online/party.js'
 import {Screen} from './renderer.js'
 import {Game,CAPACITY} from './game.js'
+import {spawnPoint} from './rules.js'
 import {courses,courseNumber,newSeed} from './levels.js'
 import {portraits} from './portraits.js'
 import {createAudio} from './sound.js'
@@ -12,10 +13,10 @@ const clock=sec=>num(Math.floor(sec/60))+':'+num(Math.floor(sec%60))
 const label=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text}
 const canvas=$('world'),sound=createAudio()
 const mobile=matchMedia('(pointer:coarse), (hover:none) and (max-width:1100px)')
-const prefs={last:0,muted:false,sensitivity:1,results:[],bossTimes:[]}
+const prefs={last:0,muted:false,sensitivity:1,music:.8,effects:1,results:[],bossTimes:[]}
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('starhop-1')||'{}'))}catch{}
 function save(){try{localStorage.setItem('starhop-1',JSON.stringify(prefs))}catch{}}
-sound.setMuted(prefs.muted)
+sound.setMuted(prefs.muted);sound.setVolume(prefs)
 let game,view,party,modal='',locked=false,noticeUntil=0,pointUntil=0,finishAt=0,drawPaused=true
 let drag=null,stickId=null,finger=null,grabFailed=false
 let rushMode=false
@@ -71,7 +72,7 @@ function load(index,autostart=false,bossOnly=false,mode='solo',players=1,side=1,
   else run=next??{seed:0,tier:0,carry:null}
   release();game.load(index,bossOnly,mode,players,side,run);noticeUntil=pointUntil=finishAt=0
   label('location',game.battle?'The Crucible':bossOnly?'Boss Rush':courses[index].name)
-  label('level',game.battle?'1v1':courseNumber(index)+(game.tier?'  ·  THREAT '+(game.tier+1):''))
+  label('level',game.battle?'FFA':courseNumber(index)+(game.tier?'  ·  THREAT '+(game.tier+1):''))
   $('hud').classList.toggle('battle',game.battle)
   $('track').hidden=bossOnly||game.battle
   $('loot').hidden=$('score').hidden=bossOnly||game.battle
@@ -107,12 +108,12 @@ function gameOver(){
     <div class="result"><div>${game.score}<small>Points</small></div><div>${game.pops}<small>Kills</small></div><div>0<small>Lives left</small></div></div>
     <p>All three lives spent. Redeploy from the ${game.bossOnly?'start of the fight':'drop zone'}.</p>
     <button class="gold" data-act="restart">Try again</button>
-    <button class="back" data-act="courses">Choose a course</button>`)
+    <div class="row"><button class="secondary" data-act="courses">Choose a course</button><button class="secondary" data-act="menu">Main menu</button></div>`)
 }
 function pause(){
   if(modal||game.won||game.out||party?.inLobby)return
   if(party?.racing){
-    show('paused',party.pauseMenu(prefs))
+    show('paused',party.pauseMenu(settings()))
     return
   }
   show('paused',`
@@ -121,8 +122,14 @@ function pause(){
     <p>${game.bossOnly?'Win the fight on three hearts.':'Beat '+game.boss.spec.name+' to open the finish gate.'} ${game.boss.spec.tip}</p>
     <button class="gold" data-act="resume">Resume</button>
     <div class="row"><button class="secondary" data-act="restart">Restart</button><button class="secondary" data-act="courses">Courses</button><button class="secondary" data-act="help">Controls</button></div>
-    <div class="settings"><button data-act="sound">Sound ${prefs.muted?'off':'on'}</button>
-      <label>Look speed <input type="range" min=".3" max="2.3" step=".1" value="${prefs.sensitivity}"></label></div>`)
+    ${settings()}
+    <button class="back" data-act="menu">‹ Main menu</button>`)
+}
+// Music, effects and look speed each have a slider; M or the button mutes everything.
+function settings(){
+  const slider=(name,key,min,max,step)=>`<label>${name}<input type="range" data-pref="${key}" min="${min}" max="${max}" step="${step}" value="${prefs[key]}" aria-label="${name}"></label>`
+  return `<div class="settings">${slider('Music','music',0,1,.05)}${slider('Effects','effects',0,1,.05)}
+    ${slider('Look speed','sensitivity',.3,2.3,.1)}<button data-act="sound" aria-pressed="${prefs.muted}">${prefs.muted?'Sound muted':'Mute all'}</button></div>`
 }
 function help(){
   const bindings=mobile.matches?[['Stick','Move'],['Swipe','Look'],['Arrows','Jump twice'],['Trigger','Hold to fire'],['Sight','Toggle aim'],['R','Reload'],['⇄','Switch weapon']]:
@@ -131,7 +138,7 @@ function help(){
     <div class="ctrl">${bindings.map(([k,v])=>'<span><kbd>'+k+'</kbd>'+v+'</span>').join('')}</div>
     ${mobile.matches?'':'<p>If your pointer stays free, drag to look or use the arrow keys.</p>'}
     <p>Three hearts per life. Falling or losing all your hearts costs a life. Each course starts with three lives.</p>
-    <p>${game.battle?'In the Crucible, use the cover and spring islands to flank your rival. Last soldier standing wins.':'Kill each keeper marked with a gold key to unlock its checkpoint.'}</p>
+    <p>${game.battle?'In the Crucible, use the cover and spring islands to flank your rivals. Up to four fight at once; the last soldier standing wins.':'Kill each keeper marked with a gold key to unlock its checkpoint.'}</p>
     ${game.coop?'<p>Stand on both pads together. Shoot your partner to heal one heart every five seconds. Take turns breaking shield crystals. Everyone must reach extraction.</p>':''}
     <p>Jump again in midair for extra distance. Red springs launch you automatically. The teal gate restores your hearts and saves your place for this run.</p>
     <p>Hold fire to keep shooting. Shoot down enemy projectiles before they hit you. Hit a supply crate for three scrap and a heart. Chain three kills for six seconds of Adrenaline: rapid fire with no reloads.</p>
@@ -170,7 +177,7 @@ function result(){
       <h1 id="heading">${game.boss.spec.name} defeated!</h1>
       <div class="result"><div>${fmt(elapsed)}<small>Time</small></div><div>${fmt(prefs.bossTimes[index])}<small>Best</small></div><div>${game.falls}<small>Falls</small></div></div>
       <button class="gold" data-act="${final?'courses':'next'}">${final?'Choose a boss':'Next up · '+courses[index+1].boss.name}</button>
-      <div class="row"><button class="secondary" data-act="restart">Rematch</button><button class="secondary" data-act="routes">Full courses</button></div>`)
+      <div class="row"><button class="secondary" data-act="restart">Rematch</button><button class="secondary" data-act="routes">Full courses</button><button class="secondary" data-act="menu">Main menu</button></div>`)
     return
   }
   const values=[[clock(elapsed),'Time'],[coins+'/'+total,'Scrap'],[gems+'/3','Crystals'],[pops+'/'+course.foes.length,'Kills']]
@@ -180,7 +187,7 @@ function result(){
     <p>${final?cleared()+' of '+courses.length+' courses cleared · '+crystals()+' of '+courses.length*3+' crystals':'Next up · '+courses[index+1].name+'  ·  Threat '+(game.tier+2)+'  ·  Loadout kept'}</p>
     <button class="gold" data-act="${final?'courses':'next'}">${final?'Choose a course':'Next course'}</button>
     <div class="row"><button class="secondary" data-act="restart">Play again</button>
-      <button class="secondary" data-act="${final?'first':'courses'}">${final?'Back to start':'Courses'}</button></div>`)
+      <button class="secondary" data-act="${final?'first':'courses'}">${final?'Back to start':'Courses'}</button><button class="secondary" data-act="menu">Main menu</button></div>`)
 }
 function back(){
   if(game.out){gameOver();return}
@@ -189,14 +196,27 @@ function back(){
   if(game.won)result()
   else pause()
 }
+// Back to the title screen. A solo campaign keeps its threat tier and loadout,
+// so Play picks the run up at the start of the same course.
+function mainMenu(){
+  if(game.won&&!game.bossOnly&&game.index<courses.length-1)
+    load(game.index+1,false,false,'solo',1,1,{seed:newSeed(),tier:game.tier+1,carry:game.loadout()})
+  else load(game.index,false,game.bossOnly,'solo',1,1,game.bossOnly?null:run)
+}
 function mute(){
   prefs.muted=!prefs.muted;sound.setMuted(prefs.muted);save()
 }
-$('card').addEventListener('input',ev=>{prefs.sensitivity=+ev.target.value;save()})
+$('card').addEventListener('input',ev=>{
+  const key=ev.target.dataset.pref
+  if(!Object.hasOwn(prefs,key))return
+  prefs[key]=+ev.target.value;sound.setVolume(prefs);save()
+})
 $('card').addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b)return
   switch(b.dataset.act){
     case 'leave-room':party.leave();break
+    case 'exit-room':party.exit();break
+    case 'menu':mainMenu();break
     case 'end-race':party.returnToLobby();break
     case 'resume':play();break
     case 'restart':load(game.index,true,game.bossOnly,'solo',1,1,game.bossOnly?null:run);break
@@ -208,7 +228,7 @@ $('card').addEventListener('click',ev=>{
     case 'first':load(0);break
     case 'level':load(+b.dataset.level,true,rushMode);break
     case 'next':load(game.index+1,true,game.bossOnly,'solo',1,1,game.bossOnly?null:{seed:newSeed(),tier:game.tier+1,carry:game.loadout()});break
-    case 'sound':mute();b.textContent='Sound '+(prefs.muted?'off':'on');break
+    case 'sound':mute();b.textContent=prefs.muted?'Sound muted':'Mute all';b.setAttribute('aria-pressed',prefs.muted);break
   }
 })
 function targetHint(g){
@@ -305,7 +325,7 @@ function setupControls(){
   $('multiplayer').onclick=()=>{
     if(/^https?:$/.test(location.protocol))party.open()
     else show('online',`<small>Ironfall &nbsp; / &nbsp; Multiplayer</small><h1 id="heading">Squad up</h1>
-      <p>Co-op, races and 1v1 battles run on the hosted Ironfall site, where you can create a room and share its code.</p>
+      <p>Co-op, races and battles for up to four run on the hosted Ironfall site, where you can create a room and share its code.</p>
       <p>This copy was opened as a file. To play on your own Wi-Fi instead, double-click Start Starhop Wi-Fi.command and open the address it shows.</p>
       <button class="gold" data-act="back">Back</button>`)
   }
@@ -411,7 +431,7 @@ function setupControls(){
     if(!game.active)play(k==='Enter')
     game.keys.add(k)
     if(k==='Space')game.jump()
-    if(k==='KeyX'){game.yaw=game.battle&&game.side<0?Math.PI:0;game.pitch=-.13}
+    if(k==='KeyX'){game.yaw=game.battle?spawnPoint(game.side).yaw:0;game.pitch=-.13}
     if(k==='KeyR')game.refill()
     if(k==='KeyQ')game.quick()
     if(k.startsWith('Digit'))game.select(+k.slice(5)-1)

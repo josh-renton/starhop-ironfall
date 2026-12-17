@@ -111,15 +111,18 @@ function visit(target) {
   if (target.switch) assert.ok(target.switch.gone, 'Gate still closed on island ' + target.i)
   if (target.end) return
   for (const gem of game.course.items.filter(o => !o.got && o.type === 'gem')) {
-    if (gem.p === target) {
+    const reach = () => {
       for (let i = 0; i < hz && !gem.got; i++) {
-        lookAt(target.x + gem.dx, target.y + 1, target.z + gem.dz)
+        lookAt(gem.p.x + gem.dx, gem.p.y + 1, gem.p.z + gem.dz)
         game.keys.add('KeyW')
         advance()
       }
       game.release()
-    } else if (gem.p.extra && Math.abs(gem.p.z - target.z) < 2) {
+    }
+    if (gem.p === target) reach()
+    else if (gem.p.extra && Math.abs(gem.p.z - target.z) < 2) {
       travel(gem.p)
+      reach()
       assert.ok(gem.got, 'Missed side crystal on island ' + gem.p.i)
       // Give a crumbling island time to reappear while we take the detour.
       if (target.crumble) {
@@ -275,7 +278,7 @@ assert.equal(game.lives,3)
 assert.equal(game.post,false)
 console.log('Passed three-life limit and clean restart')
 
-// Power-ups: every course and the 1v1 arena stock a shield and all three weapons.
+// Power-ups: every course and the battle arena stock a shield and all three weapons.
 for (const [index, course] of courses.entries()) {
   start(index)
   const stock = game.course.items.filter(a => a.power)
@@ -450,6 +453,16 @@ for (const seed of [7, 99, 4242]) {
   changed += a.platforms.some((p, i) => plain.platforms[i] && Math.abs(p.x - plain.platforms[i].x) > .05)
 }
 assert.equal(changed, 3, 'seeds reshape the course')
+// Pickups move with the seed too: scrap patterns, crystal spots and weapon spots.
+const spot = w => w.items.map(a => a.type + a.p.i + ':' + a.dx.toFixed(2) + ',' + a.dz.toFixed(2)).join(' ')
+assert.equal(spot(generate(3, 1, 'solo', {seed: 5})), spot(generate(3, 1, 'solo', {seed: 5})), 'same seed, same pickups')
+const layouts = new Set([5, 6, 7, 8].map(seed => spot(generate(3, 1, 'solo', {seed}))))
+assert.equal(layouts.size, 4, 'each seed places pickups differently')
+const moved = [5, 6, 7, 8, 9, 10].filter(seed => {
+  const w = generate(3, 1, 'solo', {seed})
+  return w.items.filter(a => a.type === 'gem').some((a, k) => a.p.i !== courses[3].gems[k][0])
+}).length
+assert.ok(moved >= 4, 'crystals usually move to new spots')
 const tough = generate(4, 1, 'solo', {tier: 5})
 assert.ok(tough.boss.max > generate(4).boss.max, 'threat raises boss health')
 for (const seed of [31337, 8086, 2718]) {
@@ -464,6 +477,8 @@ for (const seed of [31337, 8086, 2718]) {
     fight()
     delete game.hurt
     assert.equal(game.falls, 0, course.name + ' seed ' + (seed + index) + ' fell')
+    assert.equal(game.gems, 3, course.name + ' seed ' + (seed + index) + ' crystals ' +
+      game.course.items.filter(o => o.type === 'gem' && !o.got).map(o => o.p.i))
     const alive = game.course.foes.filter(f => !f.dead).map(f => f.kind + '@' + f.p.i + ' hp' + f.hp)
     // Tougher foes can outlast the bot's short bursts; gate keepers and the boss must fall.
     assert.ok(game.course.gates.every(g => g.guard.dead), course.name + ' seed ' + (seed + index) + ' left ' + alive)

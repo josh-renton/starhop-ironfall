@@ -19,8 +19,8 @@ Follow the scrap, kill the boss and cross the checkered gate. Landing on a teal 
 | 1–4, mouse wheel | Switch weapons |
 | Q | Swap back to your last weapon |
 | X | Face forward again |
-| M | Toggle sound |
-| Esc or P | Pause, change look speed, see controls or switch courses |
+| M | Mute or unmute everything |
+| Esc or P | Pause: music and effects volume, look speed, controls, courses, or back to the main menu |
 
 If the browser leaves your pointer free, drag to look or use the arrow keys. On a touch screen, move with the left stick, swipe to look and tap the arrows to jump. Hold the trigger button to fire and drag on it to adjust your aim. The sight button toggles zoom.
 
@@ -44,11 +44,11 @@ Power-ups float above glowing rings. Every course has an Armor Plate and all thr
 | 4 | Rocket Launcher | 4 splash damage and 1 extra for a direct hit. It breaks shield crystals and hits targets. Fire at your feet to rocket-jump without taking damage. 5 rockets per pickup |
 | | Armor Plate | Blocks the next three hits. It does not stop falls |
 
-When the rifle runs dry it switches to any special weapon that still has ammo. With nothing left, **Fire** swings the rifle butt: a short-range strike for 2 damage that also hits armoured enemies. In a boss fight, a magazine is dropped in every 8 seconds while you are completely dry, so no fight becomes unwinnable. Losing a life costs your shield and special weapons. Their pickups reappear when you respawn. Adrenaline makes every weapon fire without using ammo. In multiplayer, scrap, crystals, weapons and shields are shared. Whoever reaches one first takes it for everyone, and power-ups return on their timer rather than when someone respawns. In the Crucible, mirrored pickups sit on the cover blocks and spring islands. The host tracks 1v1 shields. A Lance, Rocket or close Breacher blast takes 2 hearts.
+When the rifle runs dry it switches to any special weapon that still has ammo. With nothing left, **Fire** swings the rifle butt: a short-range strike for 2 damage that also hits armoured enemies. In a boss fight, a magazine is dropped in every 8 seconds while you are completely dry, so no fight becomes unwinnable. Losing a life costs your shield and special weapons. Their pickups reappear when you respawn. Adrenaline makes every weapon fire without using ammo. In multiplayer, scrap, crystals, weapons and shields are shared. Whoever reaches one first takes it for everyone, and power-ups return on their timer rather than when someone respawns. In the Crucible, mirrored pickups sit on the cover blocks and spring islands. The host tracks battle shields. A Lance, Rocket or close Breacher blast takes 2 hearts.
 
 ## Courses and Boss Rush
 
-Every course is reshaped each time you play: islands shift, rise or sink a little, widen and stretch, and one or two bonus islands with a supply crate appear beside the route. Start, checkpoints, springs, moving islands and boss arenas stay as designed, so every jump remains within reach. Restarting a course keeps its map. In multiplayer the host picks the map and everyone gets the same one.
+Every course is reshaped each time you play: islands shift, rise or sink a little, widen and stretch, and one or two bonus islands with a supply crate appear beside the route. Pickups move too: scrap lies in a fresh pattern on each island (a line, a row, a diagonal or a hop arc), each crystal either stays in its usual hiding place or moves to another safe spot in the same third of the course, and the weapons, armour and their order change from map to map. Start, checkpoints, springs, moving islands and boss arenas stay as designed, so every jump remains within reach. Restarting a course keeps its map. In multiplayer the host picks the map and everyone gets the same one.
 
 In a solo campaign run, choosing **Next course** carries your special weapons, armour and rifle reserve over and raises the threat tier by one. Each tier gives enemies 5% and bosses 6% more health, and makes them fire and move a little faster. Co-op teams that clear a course get the same. Picking a course from the menu starts a new run at tier 1. Boss Rush is unchanged.
 
@@ -78,7 +78,7 @@ From the project root with Node.js and the existing npm dependencies installed, 
 
 Run `node tests/starhop.mjs` to simulate the campaign at 120 updates per second. It checks automatic reload, checkpoint recovery, 27 crystals, all 112 opponents including the nine bosses, Boss Rush, pickup placement, shields, each weapon's damage and the rocket jump. The driver uses player controls and reads object positions to guide its aim.
 
-Run `node tests/starhop-online.mjs` to exercise the real server with local clients: private link-only rooms, solo starts, the code-guessing limit, the four-player cap, reconnects, co-op, races, 1v1 battles, shared pickups and the hosted-mode address lock. Keep the computer awake while it runs (`caffeinate -i` on a Mac).
+Run `node tests/starhop-online.mjs` to exercise the real server with local clients: private link-only rooms, solo starts, the code-guessing limit, the four-player cap, reconnects, co-op, races, two- and four-player battles, shared pickups and the hosted-mode address lock. Keep the computer awake while it runs (`caffeinate -i` on a Mac).
 
 The game uses Three.js, generated geometry, canvas textures and synthesized Web Audio. The combat look comes from [grit.js](grit.js): a grime shader on every lit surface and a final colour grade (bleach-bypass contrast, desaturation, vignette and film grain), plus weathered course palettes. Type uses condensed system fonts (DIN Condensed, Bahnschrift, Roboto Condensed or Impact), so nothing is embedded. Boss portraits in [portraits](portraits) are rendered from the models.
 
@@ -89,10 +89,10 @@ Ironfall is served from one public site. Playing with others, or by yourself on 
 1. Press **Multiplayer**, enter a callsign and press **Create a private room**. You host it.
 2. Send the invite link to the people you want in, with **Copy link** or the QR code. The link looks like `https://your-site/?room=K7PXQ2MZ9TBD`.
 3. Friends open the link and press **Join squad**. Anyone without the link can't find or join the room.
-4. The host picks **Co-op**, **Race** or **1v1**, the course, and whether rivals can hit each other in a race. Co-op and Race can start with just the host, so a room works solo too. 1v1 needs a second player.
-5. Up to four players fit in a room, two in 1v1. People can join in the lobby or between rounds, not during one.
+4. The host picks **Co-op**, **Race** or **Battle**, the course, and whether rivals can hit each other in a race. Co-op and Race can start with just the host, so a room works solo too. Battle needs at least two players.
+5. Up to four players fit in a room, in every mode. People can join in the lobby or between rounds, not during one.
 
-In Co-op, link the gate pads, heal each other and take turns breaking boss shields, and everyone must finish. Alone, one pad opens the gate and you break every shield yourself. Clearing a course moves the squad to the next one, raises the threat tier and keeps everyone's loadout. In a Race, the first soldier through the checkered gate wins and everyone else has 30 seconds. In 1v1, the last soldier standing in the Crucible wins. Everyone in a room shares the map, enemies, bonus blocks, switches, pickups and boss. Boss health scales with the number of players.
+In Co-op, link the gate pads, heal each other and take turns breaking boss shields, and everyone must finish. Alone, one pad opens the gate and you break every shield yourself. Clearing a course moves the squad to the next one, raises the threat tier and keeps everyone's loadout. In a Race, the first soldier through the checkered gate wins and everyone else has 30 seconds. In Battle, two to four soldiers fight free-for-all in the Crucible from separate spawns, and the last one standing wins. Everyone in a room shares the map, enemies, bonus blocks, switches, pickups and boss. Boss health scales with the number of players.
 
 Refreshing the page during a game rejoins the same seat within nine seconds. A room closes when its last player leaves, and its link stops working. The campaign and Boss Rush on the start screen still run entirely in the browser, with progress saved on the device.
 

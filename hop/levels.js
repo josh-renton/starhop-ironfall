@@ -161,6 +161,47 @@ function reshape(level,platforms,r){
   for(const p of bonus){p.i=platforms.length;platforms.push(p)}
 }
 
+// Scrap on a reshaped island: a random pattern somewhere on its surface, with
+// about as many pieces as the authored line so ammo from scrap stays the same.
+function scatterCoins(p,r,add){
+  const base=p.l<5||p.foe?2:3
+  const count=Math.max(1,Math.min(p.l<5?3:4,base+Math.floor(r()*3)-1))
+  const hx=Math.max(0,p.w/2-.8),hz=Math.max(0,p.l/2-.8)
+  const span=Math.min(hz,(count-1)*.76),across=Math.min(hx,(count-1)*.8)
+  const within=(v,h)=>Math.max(-h,Math.min(h,v))
+  const pattern=['line','row','diagonal','arc'][Math.floor(r()*4)]
+  const cx=(r()*2-1)*Math.max(0,hx-(pattern==='row'||pattern==='diagonal'?across:0))
+  const cz=(r()*2-1)*Math.max(0,hz-(pattern==='row'?0:span))
+  for(let j=0;j<count;j++){
+    const t=count>1?j/(count-1)*2-1:0
+    let dx=cx,dz=cz,h=1.03
+    if(pattern==='line')dz+=t*span
+    else if(pattern==='row')dx+=t*across
+    else if(pattern==='diagonal'){dx+=t*across;dz+=t*span}
+    else{dz+=t*span;h+=(1-t*t)*.75}
+    add(p,within(dx,hx),within(dz,hz),'coin',h)
+  }
+}
+// Crystals on a reshaped course: each authored crystal may stay or move to
+// another safe spot in the same third of the course, so they stay spread out.
+// Side islands take a crystal in the middle; route islands near one edge.
+function placeGems(level,platforms,r,kinetic){
+  const last=level.path.length-1,goal=platforms[last].z
+  const third=z=>Math.min(2,Math.max(0,Math.floor(z/goal*3)))
+  const safe=p=>!p.start&&!p.end&&!p.check&&!p.spring&&!p.crumble&&!p.lock&&!kinetic(p)&&p.w>=2.4&&p.i>1
+  // No edge crystals on ice, where reaching for one slides you off.
+  const spots=platforms.filter(p=>safe(p)&&(p.extra||!p.ice)).map(p=>p.extra?[p.i,0,(r()*2-1)*Math.max(0,p.l/2-1)]:
+    [p.i,(r()<.5?-1:1)*Math.max(0,p.w/2-1),(r()*2-1)*Math.max(0,p.l/2-1)])
+  const used=new Set()
+  return level.gems.map(gem=>{
+    const band=third(platforms[gem[0]].z)
+    const options=spots.filter(([i])=>!used.has(i)&&third(platforms[i].z)===band)
+    const pick=r()<.3||!options.length?gem:options[Math.floor(r()*options.length)]
+    used.add(pick[0])
+    return pick
+  })
+}
+
 export function generate(index,players=1,mode='solo',{seed=0,tier=0}={}) {
   if(mode==='battle')return battleWorld()
   const level=courses[index], last=level.path.length-1
@@ -170,6 +211,9 @@ export function generate(index,players=1,mode='solo',{seed=0,tier=0}={}) {
   }))
   const r=seed?rng(seed):null
   if(r)reshape(level,platforms,r)
+  // Pickups draw from their own stream so the same seed always gives the same map.
+  const loot=seed?rng(seed^0x5bd1e995):null
+  const kinetic=p=>['move','slide','swing','gust','belt','spin','piston','pulse','jet','lift','surge'].some(k=>p[k])
   const items=[],blocks=[],foes=[]
   const add=(p,dx,dz,type='coin',h=1.03)=>items.push({type,p,dx,dz,h})
   function block(x,d,y,pair=false) {
@@ -183,6 +227,8 @@ export function generate(index,players=1,mode='solo',{seed=0,tier=0}={}) {
     }else if(!p.extra){
       if(p.check||p.end){
         for(const dz of [3.8,2.35,1])add(p,0,dz)
+      }else if(loot&&p.i>1&&!p.spring&&!kinetic(p)){
+        scatterCoins(p,loot,add)
       }else{
         const count=p.spring||p.l<5||p.foe?2:3
         const offset=p.i===1?-.3:p.foe?.65:0
@@ -200,8 +246,8 @@ export function generate(index,players=1,mode='solo',{seed=0,tier=0}={}) {
       for(const dz of [-1,0,1])add(p,0,dz*.85)
     }
   }
-  for(const [i,x,z] of level.gems)add(platforms[i],x,z,'gem',1.27)
-  stockCourse(index,platforms,(p,dx,dz,type,arena=false)=>items.push({type,p,dx,dz,h:1.2,power:true,arena}))
+  for(const [i,x,z] of loot?placeGems(level,platforms,loot,kinetic):level.gems)add(platforms[i],x,z,'gem',1.27)
+  stockCourse(index,platforms,(p,dx,dz,type,arena=false)=>items.push({type,p,dx,dz,h:1.2,power:true,arena}),loot)
   const patrols=[
     [[2,1.8,-1.3],[5,2.2,2.8],[6,-2,0],[8,-1.6,0]],
     [[3,2,-.2],[5,-2,0],[6,-2,2],[7,1,0],[10,-1.8,1.4],[12,0,-1]],

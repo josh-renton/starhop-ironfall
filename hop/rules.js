@@ -1,15 +1,20 @@
 // Shared by the simulation and the Wi-Fi host.
 import {stockArena} from './arsenal.js'
 export const LIVES=3
-export const MODES={coop:'Co-op',race:'Race',battle:'1v1 Battle'}
-export const VERSION=7
+export const MODES={coop:'Co-op',race:'Race',battle:'Battle'}
+export const VERSION=8
 export const arenaTheme=7
 export const padX=1.78,padZ=.65,padRadius=1.15
 export function onPad(pos,p,side){
   return Math.abs(pos[1]-p.y)<.35&&Math.hypot(pos[0]-p.x-padX*side,pos[2]-p.z-padZ)<=padRadius
 }
+// Battle spawns: sides 1 and -1 face off down the long axis; 2 and -2 take the
+// open corners between the cover blocks. Everyone starts facing the centre.
+export const SIDES=[1,-1,2,-2]
 export function spawnPoint(side){
-  return {x:0,y:0,z:side*12.2,yaw:side===1?0:Math.PI}
+  const corner=Math.abs(side)===2,s=Math.sign(side)
+  const x=corner?9.4*s:0,z=corner?7.2*s:side*12.2
+  return {x,y:0,z,yaw:Math.atan2(x,z)}
 }
 export function battleWorld(){
   const platforms=[]

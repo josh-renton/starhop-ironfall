@@ -2,7 +2,7 @@
 // Every room is private for now: the only way in is its invite link.
 // The server routes each socket's messages to the room it joined or is viewing.
 import {randomBytes} from 'node:crypto'
-import {LIVES,MODES,spawnPoint,onPad,obstructed} from '../rules.js'
+import {LIVES,MODES,SIDES,spawnPoint,onPad,obstructed} from '../rules.js'
 import {SHIELD,RESPAWN,WEAPONS} from '../arsenal.js'
 import {strike} from '../duel.js'
 import {generate,courses,newSeed} from '../levels.js'
@@ -28,8 +28,8 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
   const players=new Map()
   const current=()=>[...players.values()]
   const live=()=>current().filter(p=>p.ws)
-  const cap=()=>mode==='battle'?2:4
-  // Co-op and race can be played alone; a 1v1 needs an opponent.
+  const cap=()=>4
+  // Co-op and race can be played alone; a battle needs at least two soldiers.
   const enough=()=>live().length>=(mode==='battle'?2:1)&&live().length===players.size
   // Sockets viewing this room: players plus anyone looking at an invite.
   const watchers=new Set()
@@ -62,7 +62,7 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
     for(const [i,p] of current().entries()){
       initPlayer(p)
       if(mode==='battle'){
-        p.side=i===0?1:-1
+        p.side=SIDES[i]
         const {x,y,z,yaw}=spawnPoint(p.side)
         Object.assign(p.state,{pos:[x,y,z],yaw})
         p.tagUntil=start+1200
@@ -140,7 +140,7 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
     if(m.type==='leave'){drop(p);send(ws,{type:'left'});return}
     if(p.id===leader){
       if(m.type==='select'&&phase==='lobby'){
-        if(typeof m.mode==='string'&&Object.hasOwn(MODES,m.mode)&&(m.mode!=='battle'||players.size<=2))mode=m.mode
+        if(typeof m.mode==='string'&&Object.hasOwn(MODES,m.mode))mode=m.mode
         if(Number.isInteger(m.course)&&courses[m.course])course=m.course
         tier=0
         if(typeof m.tags==='boolean')tags=m.tags
@@ -170,7 +170,7 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
       p.state={pos,yaw:yaw%6.28318530718,pitch:Math.max(-1.5,Math.min(1.5,pitch)),
         speed:Math.min(1,Math.abs(speed)),ground:!!m.ground,aim:Math.min(1,Math.abs(aim)),
         heart:battle?(state.heart||3):Math.min(3,Math.max(0,Math.round(heart))),points:Math.round(Math.min(999999,Math.abs(points))),down:!!m.down,
-        // In 1v1 the host owns shields. Elsewhere they only decorate teammates.
+        // In battle the host owns shields. Elsewhere they only decorate teammates.
         shield:battle?(state.down&&!m.down?0:state.shield):Math.min(SHIELD,Math.max(0,Math.round(m.shield)||0)),
         weapon:WEAPONS[m.weapon]?m.weapon:0}
       if(battle)return

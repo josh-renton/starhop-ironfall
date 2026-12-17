@@ -21,26 +21,36 @@ export const RESPAWN={course:28,arena:12,battle:11}
 
 // Weapons arrive in a rotating order so every course introduces a new pairing.
 const rotation=['scatter','lance','rocket']
-export function stockCourse(index,platforms,add){
+// With a random stream r, the order, island, side and spot all vary per map.
+export function stockCourse(index,platforms,add,r=null){
   const safe=platforms.filter(p=>!p.extra&&!p.start&&!p.end&&!p.check&&!p.crumble&&!p.spring&&
     !p.lock&&!p.spin&&!p.swing&&!p.jet&&!p.pulse&&!p.piston&&p.w>=4.2)
-  const side=(p,s)=>s*Math.min(p.w/2-.95,2.3)
+  const side=(p,s)=>s*Math.min(p.w/2-.95,2.3)*(r?.35+.65*r():1)
+  const flip=s=>r&&r()<.5?-s:s
+  const depth=p=>r?(r()*2-1)*Math.max(0,p.l/2-1.2):.4
+  const taken=new Set()
   const at=(fraction,type,s)=>{
-    const p=safe[Math.min(safe.length-1,Math.floor(safe.length*fraction))]
-    if(p)add(p,side(p,s),.4,type)
+    const f=r?Math.max(.05,Math.min(.95,fraction+(r()*2-1)*.1)):fraction
+    let k=Math.min(safe.length-1,Math.floor(safe.length*f))
+    // Two weapons never share an island.
+    while(r&&taken.has(k)&&k<safe.length-1)k++
+    const p=safe[k]
+    if(p){taken.add(k);add(p,side(p,flip(s)),depth(p),type)}
   }
-  const a=rotation[index%3],b=rotation[(index+1)%3],c=rotation[(index+2)%3]
+  const order=rotation.map((_,i)=>rotation[(index+i)%3])
+  if(r)for(let i=order.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+  const [a,b,c]=order
   at(.22,a,1)
   at(.5,'shield',-1)
   at(.74,b,1)
   // The last checkpoint before the boss restocks the second weapon.
   const checks=platforms.filter(p=>p.check)
   const last=checks.at(-1)
-  if(last)add(last,side(last,-1),1.6,b)
+  if(last)add(last,side(last,flip(-1)),1.6,b)
   // Arena: a shield and the third weapon on either flank, back from the gate.
   const arena=platforms.find(p=>p.end)
   if(arena){
-    const dx=Math.min(arena.w/2-1.3,5.4)
+    const dx=Math.min(arena.w/2-1.3,5.4)*flip(1)
     add(arena,-dx,arena.l/2-3.2,'shield',true)
     add(arena,dx,arena.l/2-3.2,c,true)
   }

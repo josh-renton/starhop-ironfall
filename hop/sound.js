@@ -88,8 +88,10 @@ const minInterval = {
 }
 
 export function createAudio() {
-  let ctx, master, music, left, right, noise, bass
+  // master gates everything; music and effects each have their own volume.
+  let ctx, master, music, musicVolume, effects, left, right, sideL, sideR, noise, bass
   let paused = false, muted = false, disabled = false
+  const volume = { music: 1, effects: 1 }
   let level = 0, step = 0, next = 0, timer
   let phase = 0, requestedPhase = 0, resumeStep = 0, tempo = scores[0].tempo
   const voices = new Set(), last = new Map()
@@ -104,16 +106,23 @@ export function createAudio() {
     master = ctx.createGain()
     master.gain.value = 0
     master.connect(limiter)
+    musicVolume = ctx.createGain()
+    musicVolume.connect(master)
     music = ctx.createGain()
-    music.connect(master)
-    function pan(position) {
+    music.connect(musicVolume)
+    effects = ctx.createGain()
+    effects.connect(master)
+    applyVolume()
+    function pan(position, to) {
       const bus = ctx.createStereoPanner()
       bus.pan.value = position
-      bus.connect(music)
+      bus.connect(to)
       return bus
     }
-    left = pan(-.37)
-    right = pan(.37)
+    left = pan(-.37, music)
+    right = pan(.37, music)
+    sideL = pan(-.37, effects)
+    sideR = pan(.37, effects)
     const wave = (...partials) => ctx.createPeriodicWave(
       new Float32Array(partials.length + 1), new Float32Array([0, ...partials]))
     bass = wave(1, .5, .3, .18, .1, .05)
@@ -138,7 +147,7 @@ export function createAudio() {
     src.stop(t + length + .005)
   }
 
-  function tone(t, f, length, gain, wave = 'sine', to = f, bus = master, hold = 0, attack = .004) {
+  function tone(t, f, length, gain, wave = 'sine', to = f, bus = effects, hold = 0, attack = .004) {
     const o = ctx.createOscillator()
     if (typeof wave === 'string') o.type = wave
     else o.setPeriodicWave(wave)
@@ -148,7 +157,7 @@ export function createAudio() {
   }
 
   // Filtered noise: bandpass by default, or highpass/lowpass for cracks and rumble.
-  function puff(t, f, length, gain, bus = master, to = f, attack = .002, type = 'bandpass', q = .86) {
+  function puff(t, f, length, gain, bus = effects, to = f, attack = .002, type = 'bandpass', q = .86) {
     const src = ctx.createBufferSource(), band = ctx.createBiquadFilter()
     src.buffer = noise
     src.playbackRate.value = .91 + .18 * Math.random()
@@ -161,7 +170,7 @@ export function createAudio() {
   }
 
   // A brass-like voice: a sawtooth whose filter opens on the attack.
-  function horn(t, f, length, gain, bus = master, hold = 0, attack = .03, bright = 4) {
+  function horn(t, f, length, gain, bus = effects, hold = 0, attack = .03, bright = 4) {
     const o = ctx.createOscillator(), lp = ctx.createBiquadFilter()
     o.type = 'sawtooth'
     o.frequency.setValueAtTime(f, t)
@@ -176,7 +185,7 @@ export function createAudio() {
   }
 
   // Struck metal: inharmonic partials that decay faster as they rise.
-  function clank(t, f, length, gain, bus = master) {
+  function clank(t, f, length, gain, bus = effects) {
     tone(t, f, length, gain, 'triangle', f * .985, bus)
     tone(t, f * 2.76, length * .6, gain * .5, 'sine', f * 2.74, bus)
     tone(t, f * 5.4, length * .35, gain * .3, 'sine', f * 5.37, bus)
@@ -184,10 +193,13 @@ export function createAudio() {
 
   function drum(kind, t, scale, bus) {
     switch (kind) {
-      case 'k':
-        tone(t, 112, .3, .088 * scale, 'sine', 40, music)
-        puff(t, 180, .06, .03 * scale, music, 120, .001, 'lowpass')
+      case 'k': {
+        // The kick stays centred: on the music bus in the score, on effects in a sting.
+        const centre = bus === effects ? effects : music
+        tone(t, 112, .3, .088 * scale, 'sine', 40, centre)
+        puff(t, 180, .06, .03 * scale, centre, 120, .001, 'lowpass')
         break
+      }
       case 's':
         puff(t, 1900, .17, .05 * scale, bus, 1200, .001, 'bandpass', .6)
         tone(t, 205, .08, .024 * scale, 'triangle', 160, bus)
@@ -338,6 +350,14 @@ export function createAudio() {
     }
   }
 
+  // Sliders run 0–1; squaring makes the low end of each slider feel even.
+  function applyVolume() {
+    if (!ctx) return
+    const t = ctx.currentTime
+    musicVolume.gain.setTargetAtTime(volume.music * volume.music, t, .02)
+    effects.gain.setTargetAtTime(volume.effects * volume.effects, t, .02)
+  }
+
   function unlock() {
     if (disabled) return
     try {
@@ -373,40 +393,40 @@ export function createAudio() {
     }
     // A grim brass chord: root, minor third and fifth, low and wide.
     function chord(at, base, length, gain, hold) {
-      for (const [offset, bus] of [[-24, left], [-12, right], [-9, left], [-5, right]])
+      for (const [offset, bus] of [[-24, sideL], [-12, sideR], [-9, sideL], [-5, sideR]])
         horn(at, hz(base + offset), length, gain, bus, hold, .05, 3.5)
     }
     function roll(at, length, gain) {
       for (let k = 0, n = Math.floor(length / .045); k < n; k++)
-        puff(at + k * .045, 2100, .08, gain * (.4 + .6 * k / n), master, 1300, .001, 'bandpass', .6)
+        puff(at + k * .045, 2100, .08, gain * (.4 + .6 * k / n), effects, 1300, .001, 'bandpass', .6)
     }
     switch (name) {
       case 'jump':
         // Boot push and a short servo whine.
-        puff(t, 700, .1, .08, master, 260)
+        puff(t, 700, .1, .08, effects, 260)
         tone(t, 88, .14, .085, 'sine', 140)
         tone(t + .01, 300 * pitch, .16, .02, 'sawtooth', 520 * pitch)
         break
       case 'land':
         tone(t, 104, .2, .1, 'sine', 40)
-        puff(t, 520, .15, .13, master, 170)
+        puff(t, 520, .15, .13, effects, 170)
         clank(t + .008, 230, .09, .02)
         break
       case 'shoot': {
         // A rifle report: crack, body and thump, with the bolt clicking home.
         // Shorten the tail and ease the level for a continuous stream.
         const burst = elapsed < .24
-        puff(t, 3600 * pitch, .05, burst ? .11 : .14, master, 2200, .001, 'highpass', .7)
-        puff(t, 1000 * pitch, burst ? .1 : .14, burst ? .09 : .12, master, 280)
+        puff(t, 3600 * pitch, .05, burst ? .11 : .14, effects, 2200, .001, 'highpass', .7)
+        puff(t, 1000 * pitch, burst ? .1 : .14, burst ? .09 : .12, effects, 280)
         tone(t, 150 * pitch, burst ? .1 : .14, burst ? .09 : .12, 'sine', 44)
         tone(t + .045, 2300, .018, .018, 'square', 1700)
         break
       }
       case 'scatter':
         // A heavy shotgun blast, then the pump racking back and forward.
-        tone(t, 96 * pitch, .38, .18, 'sine', 32, master, .05)
-        puff(t, 1300, .4, .24, master, 170)
-        puff(t, 5200, .09, .13, master, 2600, .001, 'highpass', .7)
+        tone(t, 96 * pitch, .38, .18, 'sine', 32, effects, .05)
+        puff(t, 1300, .4, .24, effects, 170)
+        puff(t, 5200, .09, .13, effects, 2600, .001, 'highpass', .7)
         puff(t + .32, 2600, .05, .07)
         clank(t + .32, 410, .08, .04)
         puff(t + .41, 2300, .05, .08)
@@ -414,35 +434,35 @@ export function createAudio() {
         break
       case 'lance':
         // An electric crack with a buzzing arc and stray sparks.
-        tone(t, 1900 * pitch, .13, .055, 'sawtooth', 280, master, .01)
-        tone(t, 62, .26, .045, 'square', 55, master, .05)
-        puff(t, 6200, .2, .13, master, 3000, .001, 'highpass', .8)
-        for (let i = 0; i < 4; i++) puff(t + .03 + Math.random() * .16, 4500 + Math.random() * 3000, .025, .06, master, 4000, .001, 'bandpass', 3)
-        tone(t + .01, 100, .28, .09, 'sine', 50, master, .04)
+        tone(t, 1900 * pitch, .13, .055, 'sawtooth', 280, effects, .01)
+        tone(t, 62, .26, .045, 'square', 55, effects, .05)
+        puff(t, 6200, .2, .13, effects, 3000, .001, 'highpass', .8)
+        for (let i = 0; i < 4; i++) puff(t + .03 + Math.random() * .16, 4500 + Math.random() * 3000, .025, .06, effects, 4000, .001, 'bandpass', 3)
+        tone(t + .01, 100, .28, .09, 'sine', 50, effects, .04)
         break
       case 'rocket':
         // Ignition thump and a rising launch whoosh.
         tone(t, 90 * pitch, .26, .13, 'sine', 40)
-        puff(t, 320, .62, .17, master, 2500, .03)
-        puff(t, 4200, .3, .05, master, 7000, .02, 'highpass', .7)
+        puff(t, 320, .62, .17, effects, 2500, .03)
+        puff(t, 4200, .3, .05, effects, 7000, .02, 'highpass', .7)
         break
       case 'boom':
         // A deep blast with a crack on top and a long rumbling tail.
         duck(.3)
-        puff(t, 3000, .14, .15, master, 900, .001)
-        puff(t, 520, 1.05, .3, master, 60, .003, 'lowpass', .7)
-        tone(t, 82, .9, .22, 'sine', 28, master, .1)
-        puff(t + .14, 190, 1.25, .1, master, 55, .2, 'lowpass', .7)
+        puff(t, 3000, .14, .15, effects, 900, .001)
+        puff(t, 520, 1.05, .3, effects, 60, .003, 'lowpass', .7)
+        tone(t, 82, .9, .22, 'sine', 28, effects, .1)
+        puff(t + .14, 190, 1.25, .1, effects, 55, .2, 'lowpass', .7)
         break
       case 'swap':
         // A gear rattle: four quick clacks and a latch.
-        for (let i = 0; i < 4; i++) puff(t + i * .022, 2600 + 400 * i, .025, .05, master, 2000, .001, 'bandpass', 2)
+        for (let i = 0; i < 4; i++) puff(t + i * .022, 2600 + 400 * i, .025, .05, effects, 2000, .001, 'bandpass', 2)
         clank(t + .1, 520, .07, .035)
         break
       case 'powerup':
         // Picking up a weapon: grab, slide back and the chamber racking home.
-        puff(t, 900, .08, .08, master, 300)
-        puff(t + .07, 1300, .1, .07, master, 2800, .02)
+        puff(t, 900, .08, .08, effects, 300)
+        puff(t + .07, 1300, .1, .07, effects, 2800, .02)
         clank(t + .07, 380, .07, .04)
         puff(t + .19, 2500, .05, .11)
         clank(t + .19, 540, .14, .06)
@@ -452,13 +472,13 @@ export function createAudio() {
         // A round slamming into plate.
         clank(t, 300 * pitch, .55, .09)
         tone(t, 120, .2, .1, 'sine', 50)
-        puff(t, 3000, .12, .1, master, 1200)
+        puff(t, 3000, .12, .1, effects, 1200)
         break
       case 'reload':
         // Magazine out, a fresh one seated, then the charging handle racked.
         clank(t, 430, .08, .05)
         puff(t, 1800, .07, .1)
-        puff(t + .16, 900, .16, .05, master, 1700, .04)
+        puff(t + .16, 900, .16, .05, effects, 1700, .04)
         clank(t + .4, 360, .12, .07)
         puff(t + .4, 2200, .06, .13)
         tone(t + .4, 140, .1, .07, 'sine', 60)
@@ -470,24 +490,24 @@ export function createAudio() {
       case 'empty':
         // A dry trigger click.
         tone(t, 1800, .025, .05, 'square', 1200)
-        puff(t, 4200, .03, .06, master, 3000, .001, 'bandpass', 2)
+        puff(t, 4200, .03, .06, effects, 3000, .001, 'bandpass', 2)
         break
       case 'hit':
         // A meaty impact.
-        puff(t, 1200, .09, .14, master, 380)
+        puff(t, 1200, .09, .14, effects, 380)
         tone(t, 180 * pitch, .08, .09, 'triangle', 78)
-        puff(t, 4500, .03, .04, master, 3000, .001, 'highpass', .7)
+        puff(t, 4500, .03, .04, effects, 3000, .001, 'highpass', .7)
         break
       case 'danger':
         // A harsh two-tone klaxon.
-        horn(t, 440, .2, .05, master, .12, .01, 6)
-        horn(t + .2, 330, .2, .05, master, .12, .01, 6)
-        tone(t, 110, .4, .03, 'square', 110, master, .2)
+        horn(t, 440, .2, .05, effects, .12, .01, 6)
+        horn(t + .2, 330, .2, .05, effects, .12, .01, 6)
+        tone(t, 110, .4, .03, 'square', 110, effects, .2)
         break
       case 'warn':
         for (const offset of [0, .16]) {
-          horn(t + offset, 400, .14, .05, master, .06, .006, 6)
-          tone(t + offset, 200, .13, .025, 'square', 200, master, .05)
+          horn(t + offset, 400, .14, .05, effects, .06, .006, 6)
+          tone(t + offset, 200, .13, .025, 'square', 200, effects, .05)
         }
         break
       case 'shield':
@@ -498,55 +518,55 @@ export function createAudio() {
         break
       case 'break':
         // Shield crystal shattering into hot shrapnel.
-        tone(t, 200, .36, .11, 'sine', 50, master, .04)
-        puff(t, 4200, .38, .15, master, 600)
+        tone(t, 200, .36, .11, 'sine', 50, effects, .04)
+        puff(t, 4200, .38, .15, effects, 600)
         for (let i = 0; i < 5; i++) clank(t + i * .035 + Math.random() * .02, 900 + Math.random() * 1400, .16, .025)
         break
       case 'wave':
         // A ground shock wave.
-        puff(t, 300, .65, .14, master, 1900, .15)
-        puff(t + .19, 900, .5, .12, master, 160, .06, 'lowpass', .7)
-        tone(t, 70, .6, .09, 'sine', 34, master, .17)
+        puff(t, 300, .65, .14, effects, 1900, .15)
+        puff(t + .19, 900, .5, .12, effects, 160, .06, 'lowpass', .7)
+        tone(t, 70, .6, .09, 'sine', 34, effects, .17)
         break
       case 'boost':
         // A hydraulic burst.
-        puff(t, 260, .5, .11, master, 2600, .12)
-        tone(t, 70, .38, .08, 'sawtooth', 160, master, .1)
+        puff(t, 260, .5, .11, effects, 2600, .12)
+        tone(t, 70, .38, .08, 'sawtooth', 160, effects, .1)
         clank(t + .3, 330, .1, .03)
         break
       case 'phase':
         // Three low brass stabs over war drums.
         duck(.42)
         for (const n of [0, 1, 2]) {
-          horn(t + n * .14, hz(root - 24 + 3 * n), .42, .07, master, .08, .015, 5)
-          horn(t + n * .14, hz(root - 12 + 3 * n), .36, .03, master, .06, .015, 4)
+          horn(t + n * .14, hz(root - 24 + 3 * n), .42, .07, effects, .08, .015, 5)
+          horn(t + n * .14, hz(root - 12 + 3 * n), .36, .03, effects, .06, .015, 4)
           tone(t + n * .14, 96, .4, .09, 'sine', 50)
         }
         break
       case 'bossDown':
         // Collapse: a long rumble, falling debris and a slow descending brass chord.
         duck(1.13)
-        puff(t, 600, 1.4, .2, master, 50, .01, 'lowpass', .7)
-        tone(t, 90, 1.1, .16, 'sine', 30, master, .2)
+        puff(t, 600, 1.4, .2, effects, 50, .01, 'lowpass', .7)
+        tone(t, 90, 1.1, .16, 'sine', 30, effects, .2)
         for (let i = 0; i < 7; i++) clank(t + .15 + i * .11 + Math.random() * .05, 260 + Math.random() * 500, .2, .03)
         chord(t + .55, root, 1.6, .03, .7)
         break
       case 'pop':
         // An enemy blown apart: a wet crunch with a thump.
-        puff(t, 750, .16, .15, master, 200)
+        puff(t, 750, .16, .15, effects, 200)
         tone(t, 150 * pitch, .18, .13, 'sine', 44)
-        puff(t, 3800, .05, .06, master, 2400, .001, 'highpass', .7)
+        puff(t, 3800, .05, .06, effects, 2400, .001, 'highpass', .7)
         break
       case 'punch':
         // A rifle-butt swing: a short whoosh and a dull thud.
-        puff(t, 900, .12, .1, master, 300, .001, 'bandpass', 1.2)
+        puff(t, 900, .12, .1, effects, 300, .001, 'bandpass', 1.2)
         tone(t + .05, 120 * pitch, .1, .14, 'sine', 55)
         clank(t + .05, 260, .08, .025)
         break
       case 'stomp':
         // A heavy boot crushing armour.
         tone(t, 110, .26, .16, 'sine', 36)
-        puff(t, 620, .2, .15, master, 140)
+        puff(t, 620, .2, .15, effects, 140)
         clank(t + .01, 180, .14, .04)
         break
       case 'coin':
@@ -561,43 +581,43 @@ export function createAudio() {
         break
       case 'bonus':
         // A supply crate splitting open.
-        puff(t, 1500, .12, .17, master, 480)
+        puff(t, 1500, .12, .17, effects, 480)
         tone(t, 130, .14, .1, 'triangle', 58)
-        for (let i = 0; i < 3; i++) puff(t + .02 + i * .03, 3000 + 800 * i, .03, .05, master, 2000, .001, 'bandpass', 2)
+        for (let i = 0; i < 3; i++) puff(t + .02 + i * .03, 3000 + 800 * i, .03, .05, effects, 2000, .001, 'bandpass', 2)
         clank(t + .09, 1500, .2, .035)
         break
       case 'spring':
         // A hydraulic launch hiss.
-        puff(t, 3000, .45, .12, master, 700, .01, 'highpass', .7)
-        tone(t, 64, .34, .13, 'sine', 140, master, .05)
+        puff(t, 3000, .45, .12, effects, 700, .01, 'highpass', .7)
+        tone(t, 64, .34, .13, 'sine', 140, effects, .05)
         clank(t, 280, .12, .04)
         break
       case 'checkpoint':
         // Radio chatter: a squelch of static and two roger beeps.
         duck(.6)
-        puff(t, 2400, .22, .07, master, 1800, .005, 'bandpass', 3)
-        tone(t + .06, 1200, .06, .035, 'square', 1200, master, .03)
-        tone(t + .14, 1600, .07, .035, 'square', 1600, master, .03)
-        puff(t + .22, 2000, .14, .05, master, 1400, .002, 'bandpass', 4)
-        horn(t + .3, hz(root - 12), .7, .03, master, .2, .04, 3)
+        puff(t, 2400, .22, .07, effects, 1800, .005, 'bandpass', 3)
+        tone(t + .06, 1200, .06, .035, 'square', 1200, effects, .03)
+        tone(t + .14, 1600, .07, .035, 'square', 1600, effects, .03)
+        puff(t + .22, 2000, .14, .05, effects, 1400, .002, 'bandpass', 4)
+        horn(t + .3, hz(root - 12), .7, .03, effects, .2, .04, 3)
         break
       case 'hurt':
         // A pained, gritty thud.
         tone(t, 95, .3, .16, 'sine', 40)
-        puff(t, 450, .26, .16, master, 140)
-        tone(t, 72, .3, .05, 'sawtooth', 52, master, .08)
+        puff(t, 450, .26, .16, effects, 140)
+        tone(t, 72, .3, .05, 'sawtooth', 52, effects, .08)
         break
       case 'fall':
         // Wind rushing past and a falling, sour drone.
         duck(.67)
-        puff(t, 1800, .9, .09, master, 220, .12)
-        horn(t, 220, .82, .05, master, .3, .05, 3)
-        tone(t + .088, 160, .78, .04, 'sawtooth', 50, master, .26)
+        puff(t, 1800, .9, .09, effects, 220, .12)
+        horn(t, 220, .82, .05, effects, .3, .05, 3)
+        tone(t + .088, 160, .78, .04, 'sawtooth', 50, effects, .26)
         break
       case 'respawn':
         // A radio crackle and armour powering up.
-        puff(t, 2000, .16, .05, master, 1500, .003, 'bandpass', 3)
-        tone(t + .05, 60, .34, .05, 'sawtooth', 130, master, .1)
+        puff(t, 2000, .16, .05, effects, 1500, .003, 'bandpass', 3)
+        tone(t + .05, 60, .34, .05, 'sawtooth', 130, effects, .1)
         clank(t + .3, 330, .14, .04)
         break
       case 'clear':
@@ -607,12 +627,12 @@ export function createAudio() {
         duck(finale ? 2.46 : 1.43)
         roll(t, .55, .05)
         tone(t + .55, 100, .55, .13, 'sine', 45)
-        puff(t + .55, 2000, .2, .09, master, 1300)
+        puff(t + .55, 2000, .2, .09, effects, 1300)
         const progression = finale ? [0, -4, -2, 0] : [-5, 0]
         progression.forEach((n, i) => {
           const at = t + .55 + i * .48, end = i === progression.length - 1
           chord(at, root + n, end ? 1.6 : .5, .03, end ? .5 : .1)
-          drum('T', at, 1.1, master)
+          drum('T', at, 1.1, effects)
           if (end && finale) roll(at - .3, .3, .04)
         })
         break
@@ -620,7 +640,7 @@ export function createAudio() {
       case 'select':
         // A tactile switch click.
         tone(t, 2200, .02, .05, 'square', 1500)
-        puff(t, 3200, .03, .05, master, 2400, .001, 'bandpass', 2)
+        puff(t, 3200, .03, .05, effects, 2400, .001, 'bandpass', 2)
         tone(t, 170, .04, .03, 'sine', 120)
         break
     }
@@ -636,6 +656,11 @@ export function createAudio() {
     },
     setBoss(value) { requestedPhase = Math.max(0, Math.min(3, Math.trunc(value) || 0)) },
     setPaused(value) { paused = Boolean(value); sync() },
-    setMuted(value) { muted = Boolean(value); sync() }
+    setMuted(value) { muted = Boolean(value); sync() },
+    setVolume({ music: m = volume.music, effects: e = volume.effects } = {}) {
+      const clamp = v => Math.max(0, Math.min(1, Number(v) || 0))
+      volume.music = clamp(m); volume.effects = clamp(e)
+      applyVolume()
+    }
   }
 }

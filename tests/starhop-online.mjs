@@ -296,7 +296,31 @@ try {
   assert.equal(lobby.host, next.id)
   assert.equal(lobby.phase, 'lobby')
   console.log('Passed shared start, return to lobby, host transfer and replacement')
-  await expectIgnored(next,'select',{mode:'battle'},m=>m.type==='room'&&m.mode==='battle')
+  // Battle takes the whole squad: four separate spawns, last one standing wins.
+  next.send('select',{mode:'battle'})
+  await next.room(r=>r.mode==='battle')
+  next.send('start')
+  const brawl=await next.room(r=>r.phase==='racing'&&r.mode==='battle')
+  assert.deepEqual(brawl.players.map(p=>p.side).sort((a,b)=>a-b),[-2,-1,1,2])
+  assert.equal(new Set(brawl.players.map(p=>{const s=spawnPoint(p.side);return s.x+','+s.z})).size,4)
+  const losers=[second,third,resumed,replacement].filter(c=>c.id!==next.id)
+  assert.equal(losers.length,3)
+  const brawlFrame=test=>next.receive('frame',f=>f.round===brawl.round&&test(f))
+  await brawlFrame(f=>f.now>=brawl.start)
+  for(let lives=3;lives>0;lives--){
+    for(const c of losers)c.send('lost',{round:brawl.round,lives,fall:true})
+    const update=await next.room(r=>losers.every(c=>r.players.find(p=>p.id===c.id).lives===lives-1))
+    if(lives>1){
+      assert.equal(update.phase,'racing')
+      await brawlFrame(f=>losers.every(c=>f.now>update.players.find(p=>p.id===c.id).ready))
+    }else{
+      assert.equal(update.phase,'results')
+      assert.equal(update.result.winner,next.id)
+    }
+  }
+  next.send('return')
+  await next.room(r=>r.phase==='lobby')
+  console.log('Passed four-player battle spawns and last soldier standing')
   resumed.send('leave')
   replacement.send('leave')
   await next.room(r=>r.players.length===2)
@@ -442,7 +466,7 @@ const blocked=await a.room(r=>r.gates[0].pads===3)
       await frame(f=>f.now>f.racers.find(p=>p.id===b.id).safeUntil)
     }
   }
-  console.log('Passed arena cover, hit cooldown, three battle lives and 1v1 winner')
+  console.log('Passed arena cover, hit cooldown, three battle lives and two-player winner')
   // Rematch with power-ups. The host owns battle shields and caps weapon damage.
   const rematch=await start('battle',true)
   const arena=generate(0,2,'battle')

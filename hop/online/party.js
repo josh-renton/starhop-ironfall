@@ -34,7 +34,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
   // The lobby is a screen of its own. Closing it disconnects and returns to solo.
   let opened=false,wanted=null,notice=''
   const runners=[],labelPoint=new Vector3()
-  const app={inLobby:false,racing:false,tick,finish,leave,returnToLobby,pauseMenu,open,
+  const app={inLobby:false,racing:false,tick,finish,leave,exit:()=>close(),returnToLobby,pauseMenu,open,
     get opened(){return opened},
     lost:fall=>send('lost',{fall,lives:g.lives}),
     shieldTurn:()=>g.coop&&room.turn===me&&room.players.length>1,
@@ -96,7 +96,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
   function paintRoom(){
     const joined=!!player(me),ended=room.phase==='results',after=ended||room.phase==='racing'
     const coop=room.mode==='coop',battle=room.mode==='battle',race=room.mode==='race'
-    const capacity=battle?2:4
+    const capacity=4
     $('enter').hidden=joined;$('waiting').hidden=!joined
     $('lobby').classList.toggle('joined',joined)
     $('options').hidden=after
@@ -142,7 +142,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
         $('slots').append(row)
       }
       for(const b of $('modes').children){
-        b.disabled=!host||(b.dataset.mode==='battle'&&list.length>2)
+        b.disabled=!host
         b.setAttribute('aria-pressed',String(b.dataset.mode===room.mode))
       }
       $('stageName').hidden=$('stages').hidden=battle
@@ -157,7 +157,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       $('tags').hidden=!race
       $('tags').disabled=!host;$('tags').setAttribute('aria-pressed',String(room.tags))
       $('teamInfo').hidden=!coop
-      // Co-op and race start with just you; a 1v1 needs a second soldier.
+      // Co-op and race start with just you; a battle needs a second soldier.
       const canStart=list.length>=(battle?2:1)&&list.every(p=>p.connected)
       const solo=list.length===1
       $('startRace').disabled=!online||!host||((!after||ended&&!race)&&!canStart)
@@ -170,10 +170,10 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
           if(coop)info=r.win?c.name+'  ·  '+list.reduce((n,p)=>n+p.helps,0)+' team heals':
             (player(r.failed)?player(r.failed).name+' ran out of lives.':'A teammate left the game.')
           else info=r.win?nameOf(player(r.winner))+' wins!':'No one reached the finish.'
-        }else info=mine.lives===0?'The remaining players are still racing.':coop?'Waiting for everyone to reach the finish.':'Your time  ·  '+timeText(mine.finish)
+        }else info=mine.lives===0?(battle?'The others are still fighting.':'The remaining players are still racing.'):coop?'Waiting for everyone to reach the finish.':'Your time  ·  '+timeText(mine.finish)
       }else{
         text('startRace',host?(canStart?battle?'Start battle':solo?(coop?'Play solo':'Solo time trial'):coop?'Start co-op':'Start race':'Waiting for an opponent'):'Waiting for host')
-        info=host&&!canStart?'Send the invite link to a friend to battle.':
+        info=host&&!canStart?'Send the invite link to up to three friends to battle.':
           solo?'Play now, or send the invite link. Friends can join between rounds.':
           coop?'Everyone must reach the finish.':battle?'Three lives each. Last soldier standing wins.':c.name+'  ·  '+(room.tags?'Friendly fire on':'Friendly fire off')
       }
@@ -395,13 +395,12 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     toSolo()
   }
   function returnToLobby(){send('return')}
-  function pauseMenu(prefs){
+  function pauseMenu(settings){
     return '<small>Room '+room.code+' · '+MODES[room.mode]+'</small><h1 id="heading">Game menu</h1><p>The game keeps running for everyone.</p>'+
       '<button class="gold" data-act="resume">Resume</button><div class="row">'+
       (isHost()?'<button class="secondary" data-act="end-race">End for all</button>':'')+
       '<button class="secondary" data-act="help">Controls</button><button class="secondary" data-act="leave-room">Leave</button></div>'+
-      '<div class="settings"><button data-act="sound">Sound '+(prefs.muted?'off':'on')+'</button>'+
-      '<label>Look speed <input type="range" min=".3" max="2.3" step=".1" value="'+prefs.sensitivity+'"></label></div>'
+      settings+'<button class="back" data-act="exit-room">‹ Main menu</button>'
   }
   function tick(){
     if(!app.racing)return
@@ -436,8 +435,10 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       else if(g.boss.dead)mission='Everyone through the gate!'
       else if(gate)mission='Find the gold key  ·  '+gate.guard.name
     }else if(g.battle){
-      const rival=lastFrames.find(s=>s.id!==me)
-      if(rival&&!rival.down){
+      // Point at the nearest rival still in the fight.
+      const rival=lastFrames.filter(s=>s.id!==me&&!s.down&&s.lives>0)
+        .sort((a,b)=>Math.hypot(a.pos[0]-g.pos.x,a.pos[2]-g.pos.z)-Math.hypot(b.pos[0]-g.pos.x,b.pos[2]-g.pos.z))[0]
+      if(rival){
         const bearing=Math.atan2(g.pos.x-rival.pos[0],g.pos.z-rival.pos[2])-g.yaw
         const dir=Math.atan2(Math.sin(bearing),Math.cos(bearing))
         mission=Math.abs(dir)>1.04?(dir>0?'‹ Rival to your left':'Rival to your right ›'):
@@ -536,7 +537,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     if(CODE.test(room.code??'')){wanted=null;room=empty();history.replaceState(null,'',address(null))}
     enter('NEW')
   }
-  $('backSolo').onclick=close
+  $('backSolo').onclick=$('exitRoom').onclick=close
   for(const b of $('modes').children)b.onclick=()=>send('select',{mode:b.dataset.mode})
   $('returnRoom').onclick=returnToLobby
   $('leave').onclick=leave

@@ -1,6 +1,6 @@
 # Starhop: Ironfall
 
-A first-person combat platformer for the browser: nine courses, nine bosses, Boss Rush, and private online rooms for co-op, races and 1v1 battles.
+A first-person combat platformer for the browser: nine courses, nine bosses, Boss Rush, and private online rooms for co-op, races and free-for-all battles for up to four players.
 
 ![The start of Ashfield Ridge](../previews/Starhop.jpg)
 
