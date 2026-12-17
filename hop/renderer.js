@@ -8,7 +8,8 @@ import {coin,gem,bonus,spring,arch,captain,glob} from './toys.js'
 import {initHazards,lockModel} from './hazard-art.js'
 import {bossModel} from './boss-models.js'
 import {createViewmodel} from './viewmodel.js'
-import {pickup,rocketModel} from './pickup-art.js'
+import {pickup,rocketModel,airdrop} from './pickup-art.js'
+import {CRATES,LANDED} from './survival.js'
 
 const dummy=new T.Object3D(),forward=new T.Vector3(0,0,1),up=new T.Vector3(0,1,0),span=new T.Vector3()
 function shadowTex(){
@@ -84,7 +85,7 @@ export class Screen {
       if(p.check||(p.end&&!game.bossOnly))add(p.mesh,arch(!!p.end),0,0,p.end?game.course.goal.z-p.z:-2.53)
     }
     for(const a of items) {
-      a.mesh=add(scene,a.type==='coin'?coin():a.type==='gem'?gem():pickup(a.type),a.p.x+a.dx,a.p.y+a.h,a.p.z+a.dz)
+      a.mesh=add(scene,a.drop?airdrop():a.type==='coin'?coin():a.type==='gem'?gem():pickup(a.type),a.p.x+a.dx,a.p.y+a.h,a.p.z+a.dz)
       if(Math.abs(a.dz)<a.p.l/2) a.sh=shade(.66)
     }
     for(const a of blocks)a.mesh=add(scene,a.lock?lockModel(a.p.w):a.prize?bonus():makeBrick(),a.x,a.y,a.z)
@@ -178,6 +179,16 @@ export class Screen {
         a.sh.visible=m.visible;a.sh.position.set(p.x+a.dx,p.y+.013,p.z+a.dz)
       }
       if(!m.visible)return
+      if(a.drop){
+        // Swinging under the canopy on the way down, then sitting still with a blinking beacon.
+        const air=a.h>LANDED+.02,u=m.userData
+        if(u.shown!==a.kind){u.kind(CRATES[a.kind]);u.shown=a.kind}
+        m.position.set(p.x+a.dx,p.y+a.h-.62,p.z+a.dz)
+        m.rotation.set(air?.12*Math.sin(time*1.7+i):0,air?time*.4:m.rotation.y,air?.1*Math.cos(time*1.3+i):0)
+        u.chute.visible=air
+        u.beacon.visible=air||Math.sin(time*6)>0
+        return
+      }
       m.position.set(p.x+a.dx,p.y+a.h+.069*Math.sin(3*time+i),p.z+a.dz)
       m.rotation.y=a.type==='coin'?.3+.58*Math.sin(time*2.3-i*.54):time*1.82
       m.rotation.z=.085*Math.cos(i+time*3)

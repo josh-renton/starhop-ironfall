@@ -1,6 +1,6 @@
 import {Vector3,Ray,Sphere,Euler,MathUtils} from 'three'
 import {solidHit,blocked} from './solids.js'
-import {advance,deployment} from './survival.js'
+import {advance,deployment,CRATES,GRADES,LANDED} from './survival.js'
 import {creaturePose,creatureAttack,reinforce} from './creatures.js'
 import {HORROR} from './sound.js'
 import {LIVES,spawnPoint} from './rules.js'
@@ -38,7 +38,7 @@ export class Game {
   // and carry is the loadout brought over from the previous course.
   load(index,bossOnly=false,mode='solo',players=1,side=1,run={}){
     this.mode=mode;this.side=side;this.battle=mode==='battle';this.coop=mode==='coop'
-    this.zombies=mode==='zombies';this.wave=1;this.drop=0
+    this.zombies=mode==="zombies";this.wave=1;this.drop=0;this.graded=false
     this.lives=LIVES;this.out=false
     this.seed=this.battle?0:run.seed||0;this.tier=this.battle?0:run.tier||0
     this.heat=index+.4*this.tier
@@ -155,6 +155,19 @@ export class Game {
     this.stock[type]=Math.min(w.max,had+w.give)
     this.event('notice',had?w.short+' ammo  +'+w.give:w.name+'!   Press '+(i+1),1.5)
     if(!had&&this.weapon!==i)this.select(i)
+  }
+  // Opening an airdrop crate.
+  loot(a){
+    const kind=CRATES[a.kind]
+    if(kind==='health'){
+      this.heart=Math.min(3,Math.max(0,this.heart)+a.amount)
+      this.view.spray(a.dx,1.2,a.dz,16,[0xff3040,0xffffff],.6);this.sound.play('powerup')
+      this.event('notice','Health crate  ·  +'+a.amount+(a.amount>1?' hearts':' heart'),1.5)
+    }else if(kind==='ammo'){
+      this.rounds(a.amount)
+      this.view.spray(a.dx,1.2,a.dz,16,[0xffc040,0x8a6a33],.6);this.sound.play('reload')
+      this.event('notice','Ammo crate  ·  +'+a.amount+' rounds',1.5)
+    }else if(kind)this.collect({...a,type:kind==='armor'?'shield':kind,h:1.2})
   }
   die(fall,confirmed=false){
     if(this.delay||this.won||this.out)return
@@ -500,9 +513,22 @@ export class Game {
   survival(dt){
     const c=this.course
     if(!this.net)advance(c,dt,[this.pos])
+    // No free refills between waves: supplies only come in airdrops.
     if(this.wave!==c.horde.wave){
-      this.wave=c.horde.wave;this.heart=3;this.rounds(36);this.sound.play('checkpoint')
-      this.event('notice','Wave '+this.wave+'  ·  Health and ammo restored',2)
+      this.wave=c.horde.wave;this.sound.play('checkpoint');this.graded=false
+      this.event('notice','Wave '+this.wave,1.6)
+    }
+    if(c.horde.rest&&c.horde.grade&&!this.graded){
+      this.graded=true
+      const g=GRADES[c.horde.grade],n=c.horde.dropped
+      this.event('notice','Wave cleared  ·  '+g+(n?'  ·  Airdrop! '+n+(n>1?' crates':' crate')+' incoming':'  ·  No drop this time'),2.6)
+      if(n)this.sound.play('powerup')
+    }
+    for(const a of c.items){
+      if(!a.drop||a.got)continue
+      if(this.net&&a.th!=null)a.h+=(a.th-a.h)*(1-Math.exp(-10*dt))
+      if(a.h<=LANDED+.01&&!a.landed){a.landed=true;this.view.spray(a.dx,.2,a.dz,14,[0x6b5a3c,0x8a7a5a,0x4a4030],.5)}
+      if(a.h>LANDED+.5)a.landed=false
     }
     for(const f of c.foes){
       if(f.dead)continue
@@ -700,6 +726,7 @@ export class Game {
   take(a){
     const ax=a.p.x+a.dx,ay=a.p.y+a.h,az=a.p.z+a.dz
     a.got=true;a.pending=0
+    if(a.drop){this.loot(a);return}
     if(a.power){
       a.back=this.time+(this.battle?RESPAWN.battle:a.arena?RESPAWN.arena:RESPAWN.course)
       this.collect(a);return

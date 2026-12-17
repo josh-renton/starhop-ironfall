@@ -28,15 +28,17 @@ export function field(map,players,zombies){
       slab(15*s,16*s,7,4,4);slab(-15*s,16*s,4,7,4)
       slab(7*s,23*s,4,3,3)
     }
-    for(const [dx,dz,type] of [[3,19,'scatter'],[20,10,'shield'],[-11,3,'lance'],[0,5,'rocket']]){
+    // In Zombies, weapons and armor only arrive by airdrop.
+    if(!zombies)for(const [dx,dz,type] of [[3,19,'scatter'],[20,10,'shield'],[-11,3,'lance'],[0,5,'rocket']]){
       items.push({p:base,dx:dx*s,dz:dz*s,h:1.2,type,power:true,arena:true})
     }
   }
   if(map===2)for(const a of items)if(a.type==='lance')a.dx*=1.5
+  if(zombies)for(let i=0;i<DROP_SLOTS;i++)items.push({p:base,dx:0,dz:0,h:LANDED,type:'drop',drop:true,got:true,back:0,kind:0,amount:0,serial:0})
   const c={map,flat:true,battle:!zombies,platforms,items,checkpoint:base,foes:[],blocks:[],gates:[],
     goal:{x:0,y:0,z:-30},boss:{hp:0,max:1,dead:true,distance:Infinity,mask:0,stage:1}}
   if(!zombies)return c
-  c.horde={wave:1,kills:0,left:0,wait:0,players,serial:0}
+  c.horde={wave:1,kills:0,left:0,wait:0,players,serial:0,clock:0,touches:0,since:0,grade:0,dropped:0,drops:0}
   c.horde.left=quota(c.horde)
   // A fixed pool bounds both rendering cost and frame size, even late in a run.
   for(let i=0;i<24;i++){
@@ -49,6 +51,55 @@ export function field(map,players,zombies){
 }
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const quota=h=>5+3*h.wave+4*(h.players-1)
+
+// Airdrops, Worms style. Not every wave earns one: a fast, clean clear makes a
+// drop likely and fills it with better crates. Crates parachute in and wait
+// on the ground until someone runs out to grab them.
+export const DROP_SLOTS=3,LANDED=1.05
+const DROP_HEIGHT=24,FALL_SPEED=4.2
+export const CRATES=['','health','ammo','armor','scatter','lance','rocket']
+export const GRADES=['','Bronze','Silver','Gold']
+// How well a wave went: quicker than par and nobody reached is a gold.
+export function grade(h,quota){
+  const par=10+quota*1.7
+  const pace=par/Math.max(1,h.clock)
+  const score=pace*1.6-h.touches*.45/Math.max(1,h.players)
+  return score>=1.5?3:score>=.85?2:1
+}
+function rewards(g,roll){
+  const pick=(...a)=>a[Math.floor(roll()*a.length)]
+  if(g===3)return [[1,3],[3,1],[pick(6,5),1]]
+  if(g===2)return [roll()<.5?[1,2]:[2,36],[pick(4,5,3),1]]
+  return [roll()<.5?[1,1]:[2,24]]
+}
+function airdrop(c,team,g,roll=Math.random){
+  const h=c.horde,walls=c.platforms.filter(p=>p.cover)
+  const mid={x:team.reduce((s,p)=>s+p.x,0)/team.length,z:team.reduce((s,p)=>s+p.z,0)/team.length}
+  const slots=c.items.filter(a=>a.drop)
+  const crates=rewards(g,roll)
+  const placed=[]
+  for(const [kind,amount] of crates){
+    // Reuse an empty slot, or replace the oldest crate nobody collected.
+    const a=slots.find(a=>a.got&&!placed.includes(a))??slots.filter(a=>!placed.includes(a)).sort((x,y)=>x.serial-y.serial)[0]
+    let spot=null
+    for(let tries=0;tries<60&&!spot;tries++){
+      const s={x:(roll()*2-1)*20,z:(roll()*2-1)*25}
+      const d=distance(s,mid)
+      if(d<5||d>20)continue
+      if(walls.some(q=>inside(q,s.x,s.z,1.4)))continue
+      if(placed.some(b=>Math.hypot(b.dx-s.x,b.dz-s.z)<4))continue
+      spot=s
+    }
+    spot??={x:mid.x>0?-8:8,z:0}
+    Object.assign(a,{dx:spot.x,dz:spot.z,h:DROP_HEIGHT+placed.length*3,kind,amount,got:false,back:0,pending:0,serial:++h.drops})
+    placed.push(a)
+  }
+  return placed.length
+}
+// Crates drift down under their parachutes.
+function descend(c,dt){
+  for(const a of c.items)if(a.drop&&!a.got&&a.h>LANDED)a.h=Math.max(LANDED,a.h-FALL_SPEED*dt)
+}
 // Shortest paths between expanded corners are computed only once per layout.
 // At runtime a zombie can walk straight towards its target or turn at a corner.
 const routes=new Map()
@@ -137,10 +188,25 @@ export function advance(c,dt,team){
   if(!team.length||dt<=0)return
   const h=c.horde,nav=navigation(c),land=terrain(c)
   h.wait-=dt
+  descend(c,dt)
   if(!h.left&&!c.foes.some(f=>f.hp)){
-    if(!h.rest){h.rest=true;h.wait=5}
+    if(!h.rest){
+      h.rest=true;h.wait=5
+      // Score the wave, then maybe call in a drop. A long dry spell guarantees one.
+      h.grade=grade(h,quota(h));h.since++
+      const chance=[0,.3,.65,1][h.grade]
+      h.dropped=Math.random()<chance||h.since>=3?airdrop(c,team,h.grade):0
+      if(h.dropped){h.since=0;h.wait=7}
+    }
     if(h.wait>0)return
-    h.wave++;h.rest=false;h.players=team.length;h.left=quota(h)
+    h.wave++;h.rest=false;h.players=team.length;h.left=quota(h);h.clock=0;h.touches=0
+  }
+  h.clock+=dt
+  // Count every time a zombie gets its hands on someone, at most once a second each.
+  for(const f of c.foes){
+    if(!f.hp)continue
+    f.grip=Math.max(0,(f.grip||0)-dt)
+    if(!f.grip&&team.some(p=>distance(p,f)<f.r+.6&&Math.abs((p.y??0)-(f.y||0))<1.6)){h.touches++;f.grip=1}
   }
   if(h.left&&h.wait<=0)spawn(c,team)
   for(const f of c.foes){
@@ -227,16 +293,29 @@ export function advance(c,dt,team){
   }
 }
 export function swarmFrame(c){
-  const {wave,kills,left,wait,rest}=c.horde
+  const {wave,kills,left,wait,rest,grade,dropped}=c.horde
+  const drops=[]
+  c.items.forEach((a,i)=>{if(a.drop&&!a.got)drops.push([i,a.kind,a.amount,Math.round(a.dx*100),Math.round(a.dz*100),Math.round(a.h*100),a.serial])})
   const active=[]
   c.foes.forEach((f,i)=>{
     if(f.hp)active.push([i,f.generation,Math.round(f.x*100),Math.round(f.z*100),Math.round(f.yaw*100)||0,f.hp,Math.round((f.y||0)*100),f.climb?1:0])
   })
-  return {wave,kills,left,rest:rest?Math.ceil(wait):0,active}
+  return {wave,kills,left,rest:rest?Math.ceil(wait):0,grade:rest?grade:0,dropped:rest?dropped:0,drops,active}
 }
 export function syncSwarm(c,frame){
-  const {wave,kills,left,rest,active}=frame
-  Object.assign(c.horde,{wave,kills,left,rest,wait:rest})
+  const {wave,kills,left,rest,active,grade=0,dropped=0,drops=[]}=frame
+  Object.assign(c.horde,{wave,kills,left,rest,wait:rest,grade,dropped})
+  const live=new Set()
+  for(const [i,kind,amount,x,z,h,serial] of drops){
+    const a=c.items[i]
+    if(!a?.drop)continue
+    live.add(a)
+    // A crate this player just claimed stays hidden until the host agrees.
+    if(a.got&&a.serial===serial)continue
+    if(a.serial!==serial)Object.assign(a,{h:h/100,pending:0})
+    Object.assign(a,{got:false,kind,amount,dx:x/100,dz:z/100,th:h/100,serial})
+  }
+  for(const a of c.items)if(a.drop&&!live.has(a)&&!a.pending)a.got=true
   for(const f of c.foes){f.dead=true;f.hp=0}
   for(const [i,id,x,z,yaw,hp,y=0,climb=0] of active){
     const f=c.foes[i]

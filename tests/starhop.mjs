@@ -603,12 +603,47 @@ for(const map of [1,2]){
   }
   assert.equal(game.wave,2)
   assert.equal(c.horde.kills,9)
-  assert.equal(game.heart,3)
-  assert.ok(game.reserve>=36)
+  // No free refill between waves: supplies only come by airdrop.
+  assert.equal(game.heart,1)
+  assert.equal(game.reserve,3*c.horde.kills,'only the three rounds each kill pays')
   for(let i=0;i<65*hz&&!game.out;i++)frame()
   assert.ok(game.out&&game.lives===0,'zombies must find an idle player and end the run')
   assert.ok(c.foes.some(f=>f.type===2&&f.hp))
   assert.equal(c.foes.length,24)
+}
+{
+  // A fast, untouched clear earns a gold airdrop: three crates that parachute
+  // in, land, and are opened by walking up to them.
+  game.load(0,false,'zombies',1,1,{map:1});game.active=true
+  const c=game.course
+  assert.ok(!c.items.some(a=>a.power),'weapons and armor only come by airdrop')
+  game.heart=1;game.shield=0;game.reserve=0;game.iFrames=1e9
+  for(let i=0;i<2*hz&&!c.horde.rest;i++){
+    frame()
+    for(const f of c.foes)if(!f.dead)game.damage(f,false,null,-1,5)
+    if(c.horde.left)c.horde.wait=0
+  }
+  c.horde.clock=Math.min(c.horde.clock,1)
+  for(let i=0;i<hz*.2&&!c.horde.rest;i++)frame()
+  assert.ok(c.horde.rest,'wave should be cleared')
+  const crates=c.items.filter(a=>a.drop&&!a.got)
+  assert.equal(c.horde.grade,3)
+  assert.equal(crates.length,3)
+  assert.ok(crates.every(a=>a.h>10),'crates start high in the sky')
+  for(const a of crates){
+    assert.ok(Math.abs(a.dx)<=21&&Math.abs(a.dz)<=26)
+    assert.ok(!c.platforms.some(q=>q.cover&&Math.abs(q.x-a.dx)<q.w/2+1&&Math.abs(q.z-a.dz)<q.l/2+1),'crate landed on a block')
+  }
+  for(let i=0;i<10*hz&&crates.some(a=>a.h>1.06);i++){frame();for(const f of c.foes)if(!f.dead)game.damage(f,false,null,-1,5)}
+  assert.ok(crates.every(a=>a.h<=1.06),'crates land')
+  for(const a of crates){
+    game.pos.set(a.dx,0,a.dz);game.vel.set(0,0,0);frame()
+    assert.ok(a.got,'walking into a crate opens it')
+  }
+  assert.equal(game.heart,3)
+  assert.equal(game.shield,SHIELD)
+  assert.ok(game.stock.rocket>0||game.stock.lance>0)
+  console.log('Passed zombie airdrops: wave grade, parachute fall and crate rewards')
 }
 console.log('Passed recurring patrols, ground combat, waves, resupply, pursuit and three-life survival')
 
