@@ -193,13 +193,3 @@ body.party #startButtons{display:none}
 #lobby button[hidden]{display:none}
 #lobby #join+#create.secondary{margin-top:.6em}
 #share p{margin:.15em 0 .45em;font-size:.82em;opacity:.75}
-
-/* Voice chat (opt-in, push to talk) */
-.runner.voice b::after{content:' 🎙';font-size:.8em;opacity:.45}
-.runner.talking{box-shadow:inset 0 0 0 2px #7ddc6a}
-.runner.talking b::after{opacity:1}
-#voiceToggle[aria-pressed=true]{color:#5aa84a}
-#talk{position:fixed;right:1rem;top:40%;z-index:5;display:flex;align-items:center;gap:.4em;padding:.55em .9em;border:1px solid #ffffff40;border-radius:.4em;background:#000b;color:#dcd6c8;font:900 14px Nunito,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer}
-#talk[hidden]{display:none}
-#talk svg{width:1.3em;height:1.3em;fill:currentColor}
-#talk.live{color:#111;background:#7ddc6a;border-color:#7ddc6a}

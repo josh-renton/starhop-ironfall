@@ -5,21 +5,18 @@ import {spawnPoint} from './rules.js'
 import {courses,courseNumber,newSeed} from './levels.js'
 import {portraits} from './portraits.js'
 import {createAudio} from './sound.js'
-import {createVoice} from './voice.js'
 import {WEAPONS,SHIELD} from './arsenal.js'
 
 const $=id=>document.getElementById(id)
 const num=n=>String(n).padStart(2,'0')
 const clock=sec=>num(Math.floor(sec/60))+':'+num(Math.floor(sec%60))
 const label=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text}
-const canvas=$('world'),sound=createAudio(),voice=createVoice()
+const canvas=$('world'),sound=createAudio()
 const mobile=matchMedia('(pointer:coarse), (hover:none) and (max-width:1100px)')
-// Voice chat stays off until the player turns it on in a menu.
-const prefs={last:0,muted:false,sensitivity:1,music:.8,effects:1,voice:1,voiceChat:false,results:[],bossTimes:[]}
+const prefs={last:0,muted:false,sensitivity:1,music:.8,effects:1,results:[],bossTimes:[]}
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('starhop-1')||'{}'))}catch{}
 function save(){try{localStorage.setItem('starhop-1',JSON.stringify(prefs))}catch{}}
 sound.setMuted(prefs.muted);sound.setVolume(prefs)
-voice.setMuted(prefs.muted);voice.setVolume(prefs.voice)
 let game,view,party,modal='',locked=false,noticeUntil=0,pointUntil=0,finishAt=0,drawPaused=true
 let drag=null,stickId=null,finger=null,grabFailed=false
 let rushMode=false
@@ -132,24 +129,11 @@ function pause(){
 function settings(){
   const slider=(name,key,min,max,step)=>`<label>${name}<input type="range" data-pref="${key}" min="${min}" max="${max}" step="${step}" value="${prefs[key]}" aria-label="${name}"></label>`
   return `<div class="settings">${slider('Music','music',0,1,.05)}${slider('Effects','effects',0,1,.05)}
-    ${slider('Voice','voice',0,1,.05)}${slider('Look speed','sensitivity',.3,2.3,.1)}
-    <button data-act="voice-chat" aria-pressed="${prefs.voiceChat}">${voiceLabel()}</button>
-    <button data-act="sound" aria-pressed="${prefs.muted}">${prefs.muted?'Sound muted':'Mute all'}</button></div>
-    <p id="voiceNote" class="note">${prefs.voiceChat?'Hold V to talk in multiplayer rooms.':'Voice chat is off. Turn it on to talk to your squad.'}</p>`
-}
-const voiceLabel=()=>prefs.voiceChat?'Voice chat on':'Voice chat off'
-// Turning voice chat on asks for the microphone; it stays off if that is refused.
-async function setVoiceChat(on){
-  let error=''
-  if(on)error=await voice.enable()
-  else voice.disable()
-  prefs.voiceChat=on&&!error;save()
-  party?.voiceChanged(error)
-  return error
+    ${slider('Look speed','sensitivity',.3,2.3,.1)}<button data-act="sound" aria-pressed="${prefs.muted}">${prefs.muted?'Sound muted':'Mute all'}</button></div>`
 }
 function help(){
   const bindings=mobile.matches?[['Stick','Move'],['Swipe','Look'],['Arrows','Jump twice'],['Trigger','Hold to fire'],['Sight','Toggle aim'],['R','Reload'],['⇄','Switch weapon']]:
-    [['WASD','Move'],['Mouse','Look'],['Space','Jump twice'],['Shift','Sprint'],['Left click','Fire'],['Right click','Aim'],['R','Reload'],['1–4','Weapons'],['Wheel','Next weapon'],['Q','Last weapon'],['Esc','Pause'],['F','Fire'],['C','Aim'],['M','Sound'],['X','Face forward'],['V','Talk (voice chat on)']]
+    [['WASD','Move'],['Mouse','Look'],['Space','Jump twice'],['Shift','Sprint'],['Left click','Fire'],['Right click','Aim'],['R','Reload'],['1–4','Weapons'],['Wheel','Next weapon'],['Q','Last weapon'],['Esc','Pause'],['F','Fire'],['C','Aim'],['M','Sound'],['X','Face forward']]
   show('help',`<small>Ironfall &nbsp; / &nbsp; Field manual</small><h1 id="heading">Controls</h1>
     <div class="ctrl">${bindings.map(([k,v])=>'<span><kbd>'+k+'</kbd>'+v+'</span>').join('')}</div>
     ${mobile.matches?'':'<p>If your pointer stays free, drag to look or use the arrow keys.</p>'}
@@ -220,12 +204,12 @@ function mainMenu(){
   else load(game.index,false,game.bossOnly,'solo',1,1,game.bossOnly?null:run)
 }
 function mute(){
-  prefs.muted=!prefs.muted;sound.setMuted(prefs.muted);voice.setMuted(prefs.muted);save()
+  prefs.muted=!prefs.muted;sound.setMuted(prefs.muted);save()
 }
 $('card').addEventListener('input',ev=>{
   const key=ev.target.dataset.pref
   if(!Object.hasOwn(prefs,key))return
-  prefs[key]=+ev.target.value;sound.setVolume(prefs);voice.setVolume(prefs.voice);save()
+  prefs[key]=+ev.target.value;sound.setVolume(prefs);save()
 })
 $('card').addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b)return
@@ -244,14 +228,6 @@ $('card').addEventListener('click',ev=>{
     case 'first':load(0);break
     case 'level':load(+b.dataset.level,true,rushMode);break
     case 'next':load(game.index+1,true,game.bossOnly,'solo',1,1,game.bossOnly?null:{seed:newSeed(),tier:game.tier+1,carry:game.loadout()});break
-    case 'voice-chat':
-      b.disabled=true
-      setVoiceChat(!prefs.voiceChat).then(error=>{
-        b.disabled=false;b.textContent=voiceLabel();b.setAttribute('aria-pressed',prefs.voiceChat)
-        const note=$('voiceNote')
-        if(note)note.textContent=error||(prefs.voiceChat?'Voice chat is on. Hold V to talk in multiplayer rooms.':'Voice chat is off.')
-      })
-      break
     case 'sound':mute();b.textContent=prefs.muted?'Sound muted':'Mute all';b.setAttribute('aria-pressed',prefs.muted);break
   }
 })
@@ -476,7 +452,7 @@ function start(){
   game=new Game(view,sound,feedback)
   load(prefs.last||0)
   party=createParty({
-    game,view,sound,voice,voiceChat:()=>prefs.voiceChat,setVoiceChat,load,play,release,unlockMouse,closeMenu,feedback,mobile,
+    game,view,sound,load,play,release,unlockMouse,closeMenu,feedback,mobile,
     paused:()=>!!modal,locked:()=>locked,
     toSolo:()=>{load(prefs.last||0);$('hud').hidden=false;sound.setPaused(true)}
   })
