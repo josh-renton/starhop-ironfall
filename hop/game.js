@@ -4,6 +4,8 @@ import {advance,deployment} from './survival.js'
 import {creaturePose,creatureAttack,reinforce} from './creatures.js'
 import {HORROR} from './sound.js'
 import {LIVES,spawnPoint} from './rules.js'
+// Hearts lost to a zombie bite, by type: walker, runner, brute.
+const BITE=[2,2,3]
 import {generate,courses} from './levels.js'
 import {platforms,encounter} from './obstacles.js'
 import {strike,bossPose,duel,stepZones} from './duel.js'
@@ -97,7 +99,7 @@ export class Game {
       this.pos.set(spot.x,spot.y,spot.z);this.yaw=spot.yaw;this.pitch=-.045
     }
     this.iceTime=0;this.heart=3;this.ammo=CAPACITY;this.reserve=RESERVE;this.dry=false;this.bash=0;this.rush=0;this.spare=true;this.cool=0
-    this.chain=0;this.chainTimer=0;this.squish=0;this.delay=0;this.iFrames=1.3
+    this.chain=0;this.chainTimer=0;this.squish=0;this.delay=0;this.iFrames=1.3;this.grab=0
     this.aim=this.sprint=this.reload=this.walk=this.tilt=this.hit=this.hurtFlash=this.land=this.shot=0
     this.shots=[];this.coyote=.12;this.jumpBuffer=0;this.fireBuffer=false
     // Losing a life costs the shield and special weapons. Their pickups return.
@@ -167,15 +169,16 @@ export class Game {
     this.delay=this.battle?1.05:.8
     this.event('notice',(fall?'Off the edge!':'Down!')+'  ·  '+this.lives+(this.lives===1?' life left':' lives left'),this.delay)
   }
-  hurt(){
+  // Armor soaks up one whole hit, however hard it is.
+  hurt(amount=1,grace=1.55,guard=1.1){
     if(this.iFrames>0||this.delay||this.won||this.out)return false
     if(this.shield>0){
-      this.shield--;this.iFrames=1.1;this.shieldFlash=1;this.sound.play('shieldHit')
+      this.shield--;this.iFrames=guard;this.shieldFlash=1;this.sound.play('shieldHit')
       this.event('notice',this.shield?'Armor  ·  '+this.shield+' left':'Armor broken!',.75)
       return false
     }
-    this.iFrames=1.55;this.hurtFlash=1;this.chainTimer=0
-    if(--this.heart<=0)this.die(false)
+    this.iFrames=grace;this.hurtFlash=1;this.chainTimer=0
+    if((this.heart-=amount)<=0)this.die(false)
     else this.sound.play('hurt')
     return true
   }
@@ -494,10 +497,33 @@ export class Game {
       }
       f.flash=Math.max(0,f.flash-dt)
       // A zombie that has climbed up to you can reach you there too.
-      const fy=f.y||0
-      if(!f.climb&&this.pos.y<fy+f.r*1.92&&this.pos.y+1.2>fy&&Math.hypot(f.x-this.pos.x,f.z-this.pos.z)<f.r+.51&&
-        !blocked(c,{x:f.x,y:fy+1,z:f.z},{x:this.pos.x,y:this.pos.y+1,z:this.pos.z}))this.hurt()
+      const fy=f.y||0,p=this.pos
+      if(f.climb||p.y>=fy+f.r*1.92||p.y+1.2<=fy)continue
+      let dx=p.x-f.x,dz=p.z-f.z
+      const gap=Math.hypot(dx,dz)
+      if(gap>=f.r+.51)continue
+      if(blocked(c,{x:f.x,y:fy+1,z:f.z},{x:p.x,y:p.y+1,z:p.z}))continue
+      if(gap>.001){dx/=gap;dz/=gap}else{dx=Math.sin(this.yaw);dz=Math.cos(this.yaw)}
+      // Bodies are solid: no running through the horde. The push goes through
+      // velocity so walls still stop you being shoved inside them.
+      const wall=f.r+.42
+      if(gap<wall){
+        const into=this.vel.x*dx+this.vel.z*dz
+        if(into<0){this.vel.x-=into*dx;this.vel.z-=into*dz}
+        this.vel.x+=dx*(wall-gap)*24;this.vel.z+=dz*(wall-gap)*24
+      }
+      // A bite: walkers and runners take two hearts, a brute takes all three.
+      const armor=this.shield
+      if(this.hurt(BITE[f.type]??2,.85,.7)){
+        this.sound.play('bite');this.grab=.55
+        this.vel.x+=dx*7.5;this.vel.z+=dz*7.5
+        this.event('notice',this.heart>0?'Bitten!':'Torn apart',.8)
+      }else if(this.shield<armor){
+        // Armor took it, but the shove still lands.
+        this.vel.x+=dx*5;this.vel.z+=dz*5
+      }
     }
+    this.grab=Math.max(0,(this.grab||0)-dt)
   }
   patrol(dt){
     if(this.zombies){
@@ -551,7 +577,8 @@ export class Game {
     const size=Math.max(1,Math.hypot(x,z));x/=size;z/=size
     const run=(k.has('ShiftLeft')||k.has('ShiftRight'))&&z<-.22&&!this.down.aim&&!this.down.fire&&!this.reload
     this.sprint=approach(this.sprint,+run,dt*6)
-    const speed=(run?9.85:7.25-this.aim*3.05)*(this.iceTime>0?.66:1)
+    // A zombie's grip drags at you for a moment after a bite.
+    const speed=(run?9.85:7.25-this.aim*3.05)*(this.iceTime>0?.66:1)*(this.grab>0?.45:1)
     const dx=(x*Math.cos(this.yaw)+z*Math.sin(this.yaw))*speed
     const dz=(z*Math.cos(this.yaw)-x*Math.sin(this.yaw))*speed
     const accel=this.ground?.ice?10:this.ground?48:27

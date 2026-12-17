@@ -98,7 +98,7 @@ const battle = {
 
 const hz = midi => 440 * 2 ** ((midi - 69) / 12)
 const minInterval = {
-  land: .125, empty: .24, flesh: .05, splatter: .08, punch: .3, danger: .20, reload: .75, warn: .48,
+  land: .125, empty: .24, flesh: .05, splatter: .08, bite: .15, punch: .3, danger: .20, reload: .75, warn: .48,
   shield: .16, break: .32, boom: .07, shieldHit: .12, swap: .08, wave: .34, boost: .28, bossDown: 1, phase: .55
 }
 
@@ -582,6 +582,12 @@ export function createAudio() {
         tone(t, 90, 1.1, .16, 'sine', 30, effects, .2)
         for (let i = 0; i < 7; i++) clank(t + .15 + i * .11 + Math.random() * .05, 260 + Math.random() * 500, .2, .03)
         chord(t + .55, root, 1.6, .03, .7)
+        break
+      case 'bite':
+        // Teeth: a crunch, a tearing rasp and a low snarl.
+        puff(t, 3200, .07, .12, effects, 1400, .001, 'bandpass', 2.5)
+        puff(t + .05, 1300, .22, .1, effects, 500, .005, 'bandpass', 3)
+        tone(t, 90, .35, .07, 'sawtooth', 62)
         break
       case 'flesh':
         // A round into a zombie: a wet slap with a dull thud under it.

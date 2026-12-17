@@ -116,7 +116,21 @@ function terrain(c){
     // Highest surface under a point that is not above the given height.
     floor:(x,z,y)=>walls.reduce((top,q)=>q.y<=y+.05&&q.y>top&&inside(q,x,z,-.05)?q.y:top,0),
     // A wall taller than the given height in the way of this point.
-    solid:(x,z,y)=>walls.some(q=>q.y>y+.05&&inside(q,x,z,.18))
+    solid:(x,z,y)=>walls.some(q=>q.y>y+.05&&inside(q,x,z,.18)),
+    // The block a zombie is standing on top of.
+    under:(x,z,y)=>walls.find(q=>Math.abs(q.y-y)<.05&&inside(q,x,z,0))??null,
+    // Push a zombie out of any wall taller than its feet, onto the nearest side,
+    // so one that drops off a block or is jostled into one never gets wedged.
+    free(f){
+      for(const q of walls){
+        if(q.y<=f.y+.05||!inside(q,f.x,f.z,.24))continue
+        const gaps=[[f.x-(q.x-q.w/2),-1,0],[q.x+q.w/2-f.x,1,0],[f.z-(q.z-q.l/2),0,-1],[q.z+q.l/2-f.z,0,1]]
+        const [,sx,sz]=gaps.reduce((a,b)=>a[0]<b[0]?a:b)
+        if(sx)f.x=q.x+sx*(q.w/2+.25)
+        else f.z=q.z+sz*(q.l/2+.25)
+        f.routeTime=0
+      }
+    }
   }
 }
 export function advance(c,dt,team){
@@ -144,12 +158,14 @@ export function advance(c,dt,team){
       }
       continue
     }
-    // Off an edge: fall to whatever is below.
+    // Off an edge: fall to whatever is below, clear of the wall it came off.
     const below=land.floor(f.x,f.z,f.y)
     if(f.y>below){
       f.vy=(f.vy||0)-16*dt;f.y=Math.max(below,f.y+f.vy*dt)
-      if(f.y===below)f.vy=0
+      if(f.y===below){f.vy=0;land.free(f)}
+      continue
     }else f.vy=0
+    land.free(f)
     let goal=target
     const perch=land.perch(target)
     if(perch&&perch.y>f.y+.3){
@@ -169,8 +185,19 @@ export function advance(c,dt,team){
       if(d<.85)continue
       const dx=(goal.x-f.x)/d,dz=(goal.z-f.z)/d,step=Math.min(d,[2.85,4.65,2.3][f.type]*dt)
       const x=clamp(f.x+dx*step,-24.9,24.9),z=clamp(f.z+dz*step,-29.9,29.9)
-      if(!land.solid(x,z,f.y)){f.x=x;f.z=z}
-      f.yaw=Math.atan2(dx,dz)
+      if(!land.solid(x,z,f.y)){f.x=x;f.z=z;f.yaw=Math.atan2(dx,dz)}
+      else if(!land.solid(x,f.z,f.y)){f.x=x;f.yaw=Math.atan2(dx,0)}
+      else if(!land.solid(f.x,z,f.y)){f.z=z;f.yaw=Math.atan2(0,dz)}
+      else{
+        // Boxed in by something taller: walk off the nearest edge of this block.
+        const q=land.under(f.x,f.z,f.y)
+        if(q){
+          const ex=f.x-q.x,ez=f.z-q.z
+          const sx=Math.abs(ex)/q.w>Math.abs(ez)/q.l
+          const ox=sx?Math.sign(ex)||1:0,oz=sx?0:Math.sign(ez)||1
+          f.x+=ox*step;f.z+=oz*step;f.yaw=Math.atan2(ox,oz)
+        }
+      }
       continue
     }
     f.routeTime-=dt
