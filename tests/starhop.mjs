@@ -1,0 +1,475 @@
+import assert from 'node:assert/strict'
+import {Game, CAPACITY, RESERVE, RESERVE_MAX, SCRAP_ROUNDS, SCRAP_EVERY, PUNCH, DROP} from '../hop/game.js'
+import {courses, generate} from '../hop/levels.js'
+import {WEAPONS, SHIELD, RESPAWN} from '../hop/arsenal.js'
+import {strike} from '../hop/duel.js'
+
+// Use the real simulation with a fixed clock. Only rendering, sound and
+// notifications are replaced. The driver uses the same controls as a player.
+const cues = [], events = [], phases = []
+const view = { load() {}, pulse() {}, spray() {} }
+const sound = {
+  setLevel() {},
+  play(name) { cues.push(name) },
+  setBoss(n) { if (phases.at(-1) !== n) phases.push(n) }
+}
+const game = new Game(view, sound, name => events.push(name))
+const hz = 120, secondJump = Math.round(.4 * hz)
+function frame() { game.step(1 / hz) }
+function advance() {
+  frame()
+  if (game.delay) assert.fail(game.course.level.name + ' lost a life at ' + game.pos.toArray())
+}
+function start(level, run = {}) {
+  game.release()
+  game.load(level, false, 'solo', 1, 1, run)
+  game.active = true
+  cues.length = events.length = phases.length = 0
+}
+
+function lookAt(x, y, z) {
+  const dx = x - game.pos.x, dz = z - game.pos.z
+  const pitch = Math.atan2(y - game.pos.y - 1.95, Math.hypot(dx, dz))
+  game.look(game.yaw - Math.atan2(-dx, -dz), game.pitch - pitch - game.tilt)
+}
+
+function clearPath(platform) {
+  const floor = game.ground
+  if (!floor) return
+  // Shoot the lock before aiming through the gate. Use short bursts on
+  // surfaces that move us sideways or disappear underneath us.
+  const targets = game.course.foes.filter(f => f.p === platform && f !== game.boss)
+  if (platform.switch) targets.unshift(platform.switch)
+  for (const f of targets) {
+    game.down.aim = true
+    const budget = floor.crumble ? .58 : floor.gust || floor.belt ? .37 : 2.4
+    for (let i = 0; i < budget * hz && !f.dead && !f.gone; i++) {
+      game.down.fire = !f.closed
+      if (floor.gust) game.keys.add(floor.gust > 0 ? 'KeyA' : 'KeyD')
+      lookAt(f.x, f.y + (f.r ?? 0), f.z)
+      advance()
+    }
+    game.release()
+  }
+}
+
+function landingZ(p) {
+  if (p.end) return p.z + 5.65
+  if (p.spring) return p.z - .8
+  // Land beyond the centre of a hazardous platform.
+  if (p.spin || p.spikes || p.pulse || p.piston || p.swing || p.jet) return p.z - 1.6
+  return p.z
+}
+
+function travel(target) {
+  let jumpedAt = null
+  for (let i = 0; i < hz * 5; i++) {
+    const p = game.pos
+    const z = landingZ(target)
+    const dist = Math.hypot(target.x - p.x, z - p.z)
+    const launched = target.spring && game.pad === target && game.squish
+    if ((!target.spring && game.ground === target) || launched) {
+      game.release()
+      return
+    }
+    // Track the moving island, sprint over the gap and brake before landing.
+    lookAt(target.x, target.y + 1, z)
+    if (dist > .65) game.keys.add('KeyW')
+    else game.keys.delete('KeyW')
+    if (dist > 4) game.keys.add('ShiftLeft')
+    else game.keys.delete('ShiftLeft')
+    const from = game.ground
+    // Lean into a crosswind instead of drifting off the edge before the jump.
+    const wind = from?.gust || (Math.abs(p.z - (from ?? target).z) < 6 && game.below?.gust) || 0
+    game.keys.delete('KeyA'); game.keys.delete('KeyD')
+    if (wind) game.keys.add(wind > 0 ? 'KeyA' : 'KeyD')
+    if (from && from !== target) {
+      const nearEdge = Math.abs(p.x - from.x) > from.w / 2 - .7 ||
+        Math.abs(p.z - from.z) > from.l / 2 - .7
+      if (dist < 8.8 || nearEdge) {
+        game.jump()
+        jumpedAt = i
+      }
+    }
+    if (jumpedAt !== null && i - jumpedAt === secondJump) game.jump()
+    advance()
+  }
+  assert.fail('Stuck approaching island ' + target.i + ' at ' + game.pos.toArray())
+}
+
+function visit(target) {
+  clearPath(target)
+  // Clear a second landing from a safe perch before short hops onto hazards.
+  const floor = game.ground
+  const next = game.course.platforms[target.i+1]
+  if (next && !next.end && !next.extra && floor &&
+      !['crumble','belt','gust','swing','spin','piston','pulse','jet','spikes'].some(k=>floor[k])) {
+    clearPath(next)
+  }
+  travel(target)
+  clearPath(target)
+  if (target.switch) assert.ok(target.switch.gone, 'Gate still closed on island ' + target.i)
+  if (target.end) return
+  for (const gem of game.course.items.filter(o => !o.got && o.type === 'gem')) {
+    if (gem.p === target) {
+      for (let i = 0; i < hz && !gem.got; i++) {
+        lookAt(target.x + gem.dx, target.y + 1, target.z + gem.dz)
+        game.keys.add('KeyW')
+        advance()
+      }
+      game.release()
+    } else if (gem.p.extra && Math.abs(gem.p.z - target.z) < 2) {
+      travel(gem.p)
+      assert.ok(gem.got, 'Missed side crystal on island ' + gem.p.i)
+      // Give a crumbling island time to reappear while we take the detour.
+      if (target.crumble) {
+        for (let i = 0; i < 2 * hz; i++) advance()
+      }
+      travel(target)
+    }
+  }
+}
+
+function dangerClose() {
+  if (game.shots.some(o => o.pos.distanceTo(game.pos) < 4)) return true
+  return game.zones.some(o => {
+    if (o.type !== 'wave' || o.age < 0) return false
+    const gap = Math.hypot(game.pos.x - o.x, game.pos.z - o.z) - o.radius
+    return gap > 1.1 && gap < 3.3
+  })
+}
+
+function fight() {
+  const b = game.boss
+  // The ammo economy has its own checks below; here the bot fights at full reserve.
+  game.reserve = RESERVE_MAX
+  let boostFrame = -1
+  game.down.fire = game.down.aim = true
+  for (let i = 0; i < hz * 30 && !b.dead; i++) {
+    const orb = b.orbs.find(o => b.mask & (1 << o.orb))
+    if (orb) lookAt(orb.x, orb.y, orb.z)
+    else lookAt(b.x, b.y + b.r, b.z)
+
+    // Keep strafing across the near side of the arena while aiming at the
+    // rotating crystals. The virtual stick is relative to the camera.
+    const strafeRate = !game.bossOnly && b.spec.kind === 'ember' ? 1.1 : 1.2
+    const x = b.p.x + 4 * Math.sin(i / hz * strafeRate) - game.pos.x
+    const z = b.p.z + 5.8 - game.pos.z
+    const c = Math.cos(game.yaw), s = Math.sin(game.yaw)
+    const length = Math.max(1, Math.hypot(x, z))
+    game.stick.x = (x * c - z * s) / length
+    game.stick.y = (z * c + x * s) / length
+
+    // Double jump over a marked impact, single jump over a spreading wave.
+    if (game.ground && game.zones.some(o => o.type === 'drop' && o.age < -.63 && o.age > -.74)) {
+      game.jump()
+      boostFrame = i + secondJump
+    } else if (i === boostFrame) game.jump()
+    else if (game.ground && dangerClose()) game.jump()
+    advance()
+  }
+  game.release()
+  assert.ok(b.dead, 'Failed to defeat ' + b.spec.name)
+  assert.equal(b.mask, 0)
+  const gate = game.course.goal
+  for (let i = 0; i < hz * 4 && !game.won; i++) {
+    lookAt(gate.x, gate.y + 1, gate.z)
+    game.keys.add('KeyW')
+    advance()
+  }
+  assert.ok(game.won)
+}
+
+// Fire continuously until empty. The magazine refills even after releasing.
+start(0)
+game.down.fire = true
+for (let i = 0; i < hz * 5 && game.ammo; i++) frame()
+game.release()
+assert.equal(game.ammo, 0)
+assert.equal(cues.filter(c => c === 'shoot').length, CAPACITY)
+for (let i = 0; i < hz / 2; i++) frame()
+assert.ok(game.reload > 0)
+for (let i = 0; i < hz; i++) frame()
+assert.equal(game.ammo, CAPACITY)
+assert.equal(game.reload, 0)
+assert.equal(cues.filter(c => c === 'reload').length, 1)
+
+// Walk off the checkpoint island. Respawning must preserve collected loot.
+start(0)
+const post = game.course.checkpoint
+for (const island of game.course.platforms.slice(1, post.i + 1)) visit(island)
+assert.ok(game.post)
+const {score, coins, gems} = game
+lookAt(game.pos.x + 8, game.pos.y, game.pos.z)
+game.keys.add('KeyW')
+for (let i = 0; i < hz * 3 && !game.falls; i++) frame()
+game.release()
+assert.equal(game.falls, 1)
+for (let i = 0; i < hz; i++) frame()
+assert.ok(cues.includes('respawn'))
+assert.equal(game.ground, post)
+assert.deepEqual([game.score, game.coins, game.gems], [score, coins, gems])
+assert.deepEqual([game.heart, game.ammo], [3, CAPACITY])
+console.log('Passed automatic reload and checkpoint recovery')
+
+// One uninterrupted run per course, collecting every crystal and clearing
+// every island. Route and enemy positions guide the simulated controls.
+assert.equal(courses.length, 9)
+for (const [index, course] of courses.entries()) {
+  start(index)
+  for (const island of game.course.platforms.slice(1, course.path.length)) visit(island)
+  fight()
+  assert.equal(game.falls, 0)
+  assert.equal(game.gems, 3)
+  assert.ok(game.coins > 0)
+  assert.equal(game.pops, game.course.foes.length)
+  assert.deepEqual(phases, [1, 2, 3, 0])
+  assert.equal(cues.filter(c => c === 'phase').length, 2)
+  const ending = index === courses.length - 1 ? 'win' : 'clear'
+  for (const cue of ['jump', 'spring', 'checkpoint', 'hit', 'danger', 'bossDown', ending]) {
+    assert.ok(cues.includes(cue), course.name + ' missing sound ' + cue)
+  }
+  assert.equal(events.filter(e => e === 'finish').length, 1)
+  console.log(course.name, game.gems, 'crystals,', game.coins, 'coins,', game.pops, 'pops, defeated', game.boss.spec.name)
+}
+
+// Rush retries start a fresh three-heart duel, with the clock still running.
+game.load(8,true)
+game.active = true
+game.damage(game.boss)
+game.die(false)
+for(let i=0;i<hz;i++)frame()
+assert.equal(game.boss.hp,game.boss.max)
+assert.equal(game.heart,3)
+assert.equal(game.ground,game.boss.p)
+for (const index of courses.keys()){
+  game.release()
+  game.load(index,true)
+  game.active = true
+  fight()
+  assert.equal(game.pops,1)
+  assert.equal(game.falls,0)
+}
+console.log('Passed Boss Rush retries and all nine duels')
+
+// A third death ends the attempt, even after reaching a checkpoint.
+start(0)
+game.post=true
+game.respawn=game.course.checkpoint
+for (let lives=2;lives>=0;lives--){
+  if(lives===1) {
+    for(let h=0;h<3;h++){game.iFrames=0;game.hurt()}
+  }else game.die(true)
+  for(let i=0;i<2*hz;i++)frame()
+  assert.equal(game.lives,lives)
+  assert.equal(game.out,lives===0)
+  if(lives)assert.equal(game.ground,game.respawn)
+}
+game.die(true)
+game.finish()
+assert.equal(game.heart,0)
+assert.equal(game.won,false)
+assert.equal(events.filter(x=>x==='over').length,1)
+start(0)
+assert.equal(game.lives,3)
+assert.equal(game.post,false)
+console.log('Passed three-life limit and clean restart')
+
+// Power-ups: every course and the 1v1 arena stock a shield and all three weapons.
+for (const [index, course] of courses.entries()) {
+  start(index)
+  const stock = game.course.items.filter(a => a.power)
+  for (const kind of ['shield', 'scatter', 'lance', 'rocket'])
+    assert.ok(stock.some(a => a.type === kind), course.name + ' has no ' + kind)
+  for (const a of stock) assert.ok(Math.abs(a.dx) < a.p.w / 2 && Math.abs(a.dz) < a.p.l / 2, course.name + ' pickup off its island')
+  assert.ok(stock.some(a => a.arena && a.p.end), course.name + ' arena has no pickups')
+}
+game.load(7, false, 'battle', 2, 1)
+assert.deepEqual([...new Set(game.course.items.map(a => a.type))].sort(), ['lance', 'rocket', 'scatter', 'shield'])
+game.load(4, true)
+assert.ok(game.course.items.length >= 2 && game.course.items.every(a => a.power && a.p === game.boss.p))
+
+start(0)
+for (const gate of game.course.gates) gate.guard.dead = true
+function grab(type) {
+  const a = game.course.items.find(x => x.type === type)
+  game.pos.set(a.p.x + a.dx, a.p.y, a.p.z + a.dz)
+  game.vel.set(0, 0, 0); game.ground = a.p; game.lastFloor = a.p.y
+  frame()
+  assert.ok(a.got, type + ' was not collected')
+  return a
+}
+const shield = grab('shield')
+assert.equal(game.shield, SHIELD)
+assert.ok(cues.includes('powerup'))
+for (let i = 0; i < SHIELD; i++) { game.iFrames = 0; assert.equal(game.hurt(), false) }
+assert.deepEqual([game.shield, game.heart], [0, 3])
+game.iFrames = 0; game.hurt()
+assert.equal(game.heart, 2)
+assert.ok(shield.back > game.time)
+game.pos.set(0, 0, 0); game.ground = game.course.platforms[0]; game.lastFloor = 0
+game.time = shield.back; frame()
+assert.equal(shield.got, false, 'shield pickup should respawn')
+
+// Splash Scatter: up close, the pellets stack up to the five-damage cap.
+grab('scatter')
+assert.equal(game.weapon, 1, 'a new weapon is equipped on pickup')
+for (let i = 0; i < hz * .4; i++) frame()
+const foe = game.course.foes.find(f => f.kind === 'sprout' || f.kind === 'bee')
+function faceFoe(distance) {
+  game.pos.set(foe.x, foe.p.y, foe.z + distance); game.ground = foe.p; game.lastFloor = foe.p.y
+  game.vel.set(0, 0, 0); game.cool = 0; game.iFrames = 9
+  lookAt(foe.x, foe.y + foe.r, foe.z)
+}
+foe.hp = foe.max = 12
+faceFoe(3)
+game.fire()
+assert.equal(foe.hp, 12 - WEAPONS[1].cap)
+assert.equal(game.stock.scatter, WEAPONS[1].give - 1)
+
+// Star Lance: three damage per bolt and it cuts through closed shells.
+grab('lance')
+for (let i = 0; i < hz * .4; i++) frame()
+assert.equal(game.weapon, 2)
+foe.hp = 12
+faceFoe(9)
+foe.closed = true
+game.damage(foe)
+assert.equal(foe.hp, 12, 'closed creatures shrug off bubbles')
+game.fire()
+assert.equal(foe.hp, 12 - WEAPONS[2].power)
+foe.closed = false
+
+// Fizz Rocket: splash damage, and a blast at your feet launches you upward.
+grab('rocket')
+for (let i = 0; i < hz * .4; i++) frame()
+assert.equal(game.weapon, 3)
+foe.hp = 12
+faceFoe(6)
+game.fire()
+for (let i = 0; i < hz && game.rockets.length; i++) frame()
+assert.ok(foe.hp <= 12 - WEAPONS[3].power, 'rocket splash missed')
+assert.ok(cues.includes('boom'))
+const floor = game.course.platforms[1]
+game.pos.set(floor.x, floor.y, floor.z); game.ground = floor; game.lastFloor = floor.y
+game.vel.set(0, 0, 0); game.cool = 0
+lookAt(floor.x, floor.y - 6, floor.z - .2)
+const hearts = game.heart
+game.fire()
+let peak = 0
+for (let i = 0; i < hz / 3; i++) { frame(); peak = Math.max(peak, game.vel.y) }
+assert.ok(peak > 11, 'rocket jump only reached ' + peak)
+assert.equal(game.heart, hearts)
+
+// Switching: 1–4 pick owned weapons, Q returns to the last one, empty weapons fall back.
+game.cool = 0
+assert.equal(game.select(0), true)
+for (let i = 0; i < hz * .4; i++) frame()
+game.quick()
+assert.equal(game.weapon, 3)
+for (let i = 0; i < hz * .4; i++) frame()
+game.stock.rocket = 1; game.cool = 0
+game.fire()
+for (let i = 0; i < hz * 1.2; i++) frame()
+assert.equal(game.weapon, 0, 'empty weapon should switch back to the blaster')
+assert.equal(game.owned(3), false)
+
+// Losing a life drops special weapons and the shield. Their pickups return.
+grab('scatter'); game.shield = 2
+game.iFrames = 9
+game.die(true)
+for (let i = 0; i < 2 * hz; i++) frame()
+assert.deepEqual([game.weapon, game.shield, game.stock.scatter, game.stock.lance], [0, 0, 0, 0])
+assert.ok(game.course.items.filter(a => a.power).every(a => !a.got))
+assert.equal(strike({hp: 12, max: 12}, false, -1, 99).valueOf(), true)
+const capped = {hp: 12, max: 12}; strike(capped, false, -1, 99)
+assert.equal(capped.hp, 7, 'shared damage rule caps weapon power at five')
+// Wi-Fi play: touching a pickup only claims it. The reward waits for the host.
+start(0)
+const claims = []
+game.net = {item: a => claims.push(a), targets: () => [], lost() {}, shieldTurn: () => false, blast() {}, damage() {}}
+const coin = game.course.items.find(a => a.type === 'coin')
+game.pos.set(coin.p.x + coin.dx, coin.p.y, coin.p.z + coin.dz); game.ground = coin.p
+frame(); frame()
+assert.deepEqual([claims.length, game.coins, coin.got], [1, 0, undefined])
+assert.ok(coin.pending)
+game.take(coin)
+assert.deepEqual([game.coins, coin.got, coin.pending], [1, true, 0])
+const spare = game.course.items.find(a => a.power)
+spare.got = true; spare.back = 0
+game.iFrames = 0; game.die(true)
+for (let i = 0; i < 2 * hz; i++) frame()
+assert.equal(spare.got, true, 'shared pickups do not reset when one player respawns')
+game.net = null
+console.log('Passed pickups, shields, four weapons, rocket jumps and loadout reset')
+
+// Limited rifle ammo: the reserve drains, runs dry, and pickups top it up.
+game.load(0)
+game.active = true
+assert.equal(game.reserve, RESERVE)
+game.reserve = 0; game.ammo = 0; game.cool = 0
+game.fire(); for (let i = 0; i < hz * 2; i++) frame()
+assert.equal(game.ammo, 0, 'no reload without reserve rounds')
+const scrap = game.course.items.filter(a => a.type === 'coin').slice(0, SCRAP_EVERY)
+for (const a of scrap.slice(0, -1)) game.take(a)
+assert.equal(game.reserve, 0, 'single scrap pieces give no rounds')
+game.take(scrap.at(-1))
+assert.equal(game.reserve, SCRAP_ROUNDS)
+for (let i = 0; i < hz * 2; i++) frame()
+assert.deepEqual([game.ammo, game.reserve], [SCRAP_ROUNDS, 0])
+game.reserve = RESERVE; game.ammo = 4; game.refill(true)
+for (let i = 0; i < hz * 2; i++) frame()
+assert.deepEqual([game.ammo, game.reserve], [CAPACITY, RESERVE - (CAPACITY - 4)])
+// Bone dry: the fire button swings the rifle butt for close-range damage.
+game.ammo = game.reserve = 0; game.cool = 0
+const brute = game.course.foes.find(f => f.kind === 'sprout' || f.kind === 'bee')
+brute.dead = false; brute.hp = brute.max = 5; brute.closed = false
+game.pos.set(brute.x, brute.y + brute.r - 1.7, brute.z + 1.6)
+game.yaw = 0; game.pitch = 0; game.tilt = 0
+game.fire()
+assert.equal(brute.hp, 5 - PUNCH.power, 'punch lands')
+assert.ok(game.bash > 0 && game.cool > 0)
+game.cool = 0; game.pos.z += 6; game.fire()
+assert.equal(brute.hp, 5 - PUNCH.power, 'punch has short reach')
+// Arenas resupply: arriving tops the reserve up, and a dry rifle gets a magazine drop.
+game.load(0, true)
+game.active = true
+assert.equal(game.respawn, game.boss.p)
+game.ammo = game.reserve = 0; game.drop = 0
+for (let i = 0; i < hz * (DROP + .5); i++) { game.iFrames = 9; frame() }
+assert.ok(game.ammo + game.reserve >= CAPACITY, 'ammo drop in a dry boss fight')
+console.log('Passed limited rifle ammo, refills, melee punch and arena ammo drops')
+
+// A campaign run on random maps: every course reshaped by its own seed, the
+// threat tier rising and the loadout carried from course to course.
+const plain = generate(0)
+let changed = 0
+for (const seed of [7, 99, 4242]) {
+  const a = generate(0, 1, 'solo', {seed}), b = generate(0, 1, 'solo', {seed})
+  assert.deepEqual(a.platforms.map(p => [p.x, p.y, p.z, p.w, p.l]), b.platforms.map(p => [p.x, p.y, p.z, p.w, p.l]), 'same seed, same map')
+  changed += a.platforms.some((p, i) => plain.platforms[i] && Math.abs(p.x - plain.platforms[i].x) > .05)
+}
+assert.equal(changed, 3, 'seeds reshape the course')
+const tough = generate(4, 1, 'solo', {tier: 5})
+assert.ok(tough.boss.max > generate(4).boss.max, 'threat raises boss health')
+for (const seed of [31337, 8086, 2718]) {
+  let carry = null
+  for (const [index, course] of courses.entries()) {
+    start(index, {seed: seed + index, tier: index, carry})
+    // This run checks the reshaped maps can be crossed and finished; the bot's
+    // dodging is not under test, so only falls count against it.
+    game.hurt = () => false
+    if (carry) assert.equal(game.stock.rocket, carry.stock.rocket, 'loadout carried')
+    for (const island of game.course.platforms.slice(1, course.path.length)) visit(island)
+    fight()
+    delete game.hurt
+    assert.equal(game.falls, 0, course.name + ' seed ' + (seed + index) + ' fell')
+    const alive = game.course.foes.filter(f => !f.dead).map(f => f.kind + '@' + f.p.i + ' hp' + f.hp)
+    // Tougher foes can outlast the bot's short bursts; gate keepers and the boss must fall.
+    assert.ok(game.course.gates.every(g => g.guard.dead), course.name + ' seed ' + (seed + index) + ' left ' + alive)
+    assert.equal(events.filter(e => e === 'finish').length, 1)
+    game.stock.rocket = Math.max(1, game.stock.rocket)
+    carry = game.loadout()
+  }
+  console.log('Passed random campaign run, seed', seed)
+}

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1d1f">
+<link rel="icon" href="data:,">
+<title>Starhop • Ironfall</title>
+<style>/*css*/</style>
+</head>
+<body>
+<canvas id="world" aria-label="Starhop: Ironfall, a first-person combat platformer"></canvas>
+<svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff8774"/><stop offset=".45" stop-color="#ff3a4d"/><stop offset="1" stop-color="#d80836"/></linearGradient>
+  <linearGradient id="gold" x2=".25" y2="1"><stop stop-color="#fff98b"/><stop offset=".36" stop-color="#ffde29"/><stop offset="1" stop-color="#ff8b04"/></linearGradient>
+  <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#c3cbd0"/><stop offset="1" stop-color="#59636b"/></linearGradient>
+  <symbol id="heart" viewBox="0 0 48 44">
+    <path d="M24 41 C17 36 2.6 26 2.6 14.5C2.6 2.7 16-2.2 24 8.5C32-2.2 45.4 2.7 45.4 14.5C45.4 26 31 36 24 41Z" stroke="#192243" stroke-width="4.4" stroke-linejoin="round" fill="url(#red)"/>
+    <path d="M6 19Q12 29 24 33Q37 28 42 18 Q41 25 24 38Q9 27 6 19" fill="#b41245" opacity=".65"/>
+    <path d="M9 15Q9 10 14 9" fill="none" stroke="#fff7df" stroke-linecap="round" stroke-width="4.2"/><ellipse cx="33" cy="8.7" rx="3.8" ry="1.6" fill="#ffe7c9"/>
+  </symbol>
+  <symbol id="star" viewBox="0 0 48 48">
+    <path d="M24 4 44 22 44 34 24 18 4 34 4 22Z" fill="url(#gold)" stroke="#111" stroke-linejoin="round" stroke-width="3.6"/>
+    <path d="M24 22 40 36 40 44 24 32 8 44 8 36Z" fill="url(#gold)" stroke="#111" stroke-linejoin="round" stroke-width="3"/>
+  </symbol>
+  <symbol id="coin" viewBox="0 0 48 48">
+    <path d="M24 2 43 13V35L24 46 5 35V13Z" fill="url(#gold)" stroke="#111" stroke-width="3.6" stroke-linejoin="round"/>
+    <circle cx="24" cy="24" r="9" fill="#2a2622" stroke="#6b5226" stroke-width="2.4"/>
+    <path d="M10 15 24 7" fill="none" stroke="#fff3c4" stroke-width="2.6" stroke-linecap="round" opacity=".7"/>
+  </symbol>
+  <symbol id="gem" viewBox="0 0 48 48">
+    <path d="M24 3 40 11 45 25 24 45 3 25 8 11Z" fill="#ff7bd1" stroke="#1c1f44" stroke-linejoin="round" stroke-width="4.4"/>
+    <path d="M6 24 24 42 43 24 34 26 24 15 14 26Z" fill="#be0083"/>
+    <path d="M14 26 24 42 34 26 24 15Z" fill="#fb2499"/>
+    <path d="M24 5 24 15 14 26 10 12Z" fill="#fff2fe"/><path d="M24 15 37 12 34 26Z" fill="#ffb5ef"/>
+  </symbol>
+  <symbol id="flag" viewBox="0 0 48 48">
+    <g transform="rotate(12 24 24)">
+    <path d="M9 45V6M10 7C21 0 31 12 43 5V27C31 34 21 22 10 29Z" fill="white" stroke="#172245" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M10 7h10v10H10M20 17h11v10H20M31 7h11v10H31" fill="#172245"/>
+    <circle cx="9" cy="6" r="4" fill="#ffcc0c" stroke="#182543" stroke-width="2"/></g>
+  </symbol>
+  <symbol id="watch" viewBox="0 0 48 48">
+    <g stroke="#1b2344" stroke-linecap="round"><path d="M24 4V12M38 14l3-3M19 4h10" stroke-width="6"/>
+    <circle cx="24" cy="27" r="18" fill="#f9fffa" stroke-width="4.6"/>
+    <path d="M24 14a13 13 0 0 1 12 18L24 27Z" fill="#58c9ff" stroke="none"/>
+    <path d="M24 16V27L32 31" fill="none" stroke-width="3.8"/></g>
+  </symbol>
+  <symbol id="guard" viewBox="0 0 48 52">
+    <path d="M24 3 43 10V25C43 37 34 45 24 49 14 45 5 37 5 25V10Z" fill="url(#blue)" stroke="#111" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M12 20h24M14 30h20" stroke="#111" stroke-width="2.6" opacity=".55"/>
+    <g fill="#e8e2d2" stroke="#111" stroke-width="1.2"><circle cx="13" cy="13" r="2.4"/><circle cx="35" cy="13" r="2.4"/><circle cx="24" cy="41" r="2.4"/></g>
+  </symbol>
+  <symbol id="foam" viewBox="0 0 54 52">
+    <g transform="rotate(35 27 26)" stroke="#111" stroke-width="2.6" stroke-linejoin="round">
+      <path d="M21 20h12v28H21Z" fill="url(#gold)"/>
+      <path d="M21 20Q21 6 27 1Q33 6 33 20Z" fill="#b9b3a6"/>
+      <path d="M19 44h16v5H19Z" fill="#8a6420"/>
+    </g>
+  </symbol>
+</defs></svg>
+<div id="hud">
+  <div id="damage"></div>
+  <div id="shieldGlow"></div>
+  <div id="vitals" class="out">
+    <div id="lifeRow"><div id="hp"><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg></div>
+    <div id="guards" hidden><svg><use href="#guard"/></svg><svg><use href="#guard"/></svg><svg><use href="#guard"/></svg></div>
+    <span id="stocks">3 LIVES</span></div>
+    <div id="loot">
+      <svg><use href="#coin"/></svg><span id="coins">00</span>
+      <svg><use href="#gem"/></svg><span id="gems">0</span><small>/3</small>
+    </div>
+  </div>
+  <div id="course"><div class="name out"><b id="level"></b><span id="location"></span></div>
+    <div id="track"><div id="progress"></div><span></span><svg id="marker"><use href="#star"/></svg><svg id="gate"><use href="#flag"/></svg></div>
+  </div>
+  <div id="stats" class="out">
+    <div class="time"><svg><use href="#watch"/></svg><span id="timer">00:00</span>
+      <button id="pause" aria-label="Pause game" title="Pause (Esc)"><i></i><i></i></button></div>
+    <div id="score">000000</div><div id="rush" hidden></div>
+  </div>
+  <div id="boss" hidden><div class="out" id="bossName"></div><div id="lifeTrack"><div id="life"></div></div><div class="out" id="bossHint"></div></div>
+  <div id="reticle"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="hit"><i></i><i></i><i></i><i></i></div>
+  <div id="points" class="out"></div>
+  <div id="notice" class="out" role="status"></div>
+  <div id="threat"></div>
+  <div id="tip" class="out"></div>
+  <div id="intro">
+    <div id="startButtons"><button id="play" class="gold"><svg viewBox="0 0 26 28"><path d="M5 4Q5 1 8 3L23 12Q26 14 23 16L8 25Q5 27 5 24Z" fill="white" stroke="#192144" stroke-width="2.8" stroke-linejoin="round"/></svg>Click to play</button>
+    <button id="selectCourse" class="secondary"><svg><use href="#flag"/></svg>Courses</button>
+    <button id="multiplayer" class="secondary"><svg viewBox="0 0 32 32"><circle cx="10" cy="10" r="6" fill="#ff6a2c" stroke="#182443" stroke-width="2.4"/><circle cx="23" cy="12" r="5" fill="#2c8dff" stroke="#182443" stroke-width="2.4"/><path d="M1 28v-3a9 9 0 0 1 18 0v3zM21 28v-3q0-4-2-5a8 8 0 0 1 12 6v2z" fill="#ffd31a" stroke="#182443" stroke-width="2.2" stroke-linejoin="round"/></svg>Multiplayer</button></div>
+    <div id="keys">
+      <span><kbd>WASD</kbd> Move</span>
+      <span><kbd>Space</kbd> Double jump</span>
+      <span><kbd>Shift</kbd> Sprint</span>
+      <span><i class="mouse"></i> Fire</span>
+      <span><i class="mouse right"></i> Aim</span>
+      <span><kbd>R</kbd> Reload</span>
+      <span><kbd>1–4</kbd> Weapons</span>
+    </div>
+  </div>
+  <div id="arsenal"></div>
+  <div id="ammo">
+    <div><svg><use href="#foam"/></svg><strong id="rounds">24</strong><span>/</span><b id="reserve">∞</b></div>
+    <div id="meter"><div id="charge"></div></div>
+  </div>
+  <div id="touch">
+    <div id="stick"><i></i></div>
+    <button id="touchFire" aria-label="Shoot"><svg><use href="#foam"/></svg></button>
+    <button id="touchJump" aria-label="Jump"><svg viewBox="0 0 36 36"><path d="M8 26l10-9 10 9M8 16l10-9 10 9" stroke="white" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button id="touchAim" aria-label="Toggle aim"><svg viewBox="0 0 40 40" fill="none" stroke="white" stroke-width="3.5"><circle cx="20" cy="20" r="13"/><path d="M20 1v10M20 39V29M1 20h10M39 20H29"/></svg></button>
+    <button id="touchReload" aria-label="Reload">R</button>
+    <button id="touchSwap" aria-label="Switch weapon"><svg viewBox="0 0 36 36" fill="none" stroke="white" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 13h20l-5-5M29 23H9l5 5"/></svg></button>
+  </div>
+</div>
+<div id="overlay" hidden><section id="card" role="dialog" aria-modal="true" aria-labelledby="heading"></section></div>
+<div id="boot"><strong class="out">Starhop: Ironfall</strong><span>Deploying to the drop zone…</span></div>
+<script>/*js*/</script>
+</body></html>

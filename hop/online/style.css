@@ -1,0 +1,195 @@
+body.party #play{display:none}
+#lobby{position:fixed;inset:0;display:flex;align-items:center;justify-content:flex-start;padding-left:clamp(30px,6vw,132px);overflow:auto;background:linear-gradient(95deg,#15235980,#21447126 39%,transparent 64%);font-size:clamp(14px,min(1.25vw,2vh),21px)}
+#lobby,#lobby *{touch-action:pan-y}
+#lobby input{-webkit-user-select:text;user-select:text;cursor:text}
+#deck{width:min(23em,45vw);margin:auto 0;padding:1.26em 0 1.75em}
+.logo{width:100%;display:flex;flex-direction:column;align-items:center;margin-bottom:1.36em;transform:rotate(-4deg)}
+.logo div{display:flex;font:400 5.5em/.89 Lilita,Arial,sans-serif;letter-spacing:-.013em;filter:drop-shadow(0 .044em #142049) drop-shadow(0 .035em #142049) drop-shadow(0 .064em .03em #0e1e4140)}
+.logo span{display:inline-block;color:#ff5142;paint-order:stroke fill;-webkit-text-stroke:.12em #142049;text-shadow:0 -.025em #ffffff73,0 .042em #963047}
+.logo span:nth-child(2){color:#ffda0e;transform:rotate(3deg) translateY(-.055em);text-shadow:0 .045em #dd7504}
+.logo span:nth-child(3){color:#3fdbff;transform:rotate(-6deg) translateY(-.011em);text-shadow:0 .045em #1374c9}
+.logo span:nth-child(4){color:#6ae347;transform:rotate(1deg) translateY(-.06em);text-shadow:0 .045em #159b61}
+.logo span:nth-child(5){color:#ff5b79;transform:rotate(-1deg)}
+.logo span:nth-child(6){color:#ffcf14;transform:rotate(4deg) translateY(-.024em);text-shadow:0 .045em #dd7504}
+.logo span:nth-child(7){color:#4ae1ff;transform:rotate(6deg);text-shadow:0 .045em #1374c9}
+.logo strong{font-weight:400;font-size:1.65em;text-transform:uppercase;letter-spacing:.045em;display:flex;align-items:center;gap:.28em;color:white;background:#182443;z-index:1;border-radius:.5em;line-height:1.12;padding:.13em .54em .18em .32em;transform:rotate(3deg)}
+.logo svg{width:1.08em;height:1.08em}
+#roomCard,#share{background:linear-gradient(170deg,#fffeef,#ffffff 55%,#e9f8ff);color:var(--ink);border:.235em solid var(--ink);box-shadow:inset 0 -.28em #bedff7,0 .33em var(--ink),0 1em 1.6em #1a295333;border-radius:1.64em}
+#roomCard{padding:1.46em 1.5em 1.36em;text-align:center}
+#roomCard h1{font:400 2.01em/1.1 Lilita,sans-serif;margin:0}
+#roomCard p,#roomInfo,#roomCard label,#nickname,#share input,#tags,.textBtn,#slots small,#aimTip{font:900 1em/1.35 Nunito,sans-serif}
+#roomCard p{margin:.46em 0 1.42em;color:#415175}
+#roomCard label{display:block;text-align:left;margin-bottom:.36em}
+#nickname{background:#ecf6fc;border:2px solid #90aacf;box-shadow:inset 0 .18em .08em #17365410;border-radius:.72em;padding:.69em .83em;width:100%;font-size:max(16px,1.04em);outline:none}
+#nickname:focus{border-color:#0887de;box-shadow:0 0 0 .21em #00baff39}
+#nickname::placeholder{color:#647a96}
+#lobby .gold{display:block;width:100%;margin-top:.69em;font-size:1.6em;border-width:.145em;padding:.48em .2em .58em;border-radius:.7em}
+#lobby button:disabled{cursor:default;filter:none;transform:none}
+#lobby .gold:disabled{background:#e4eef8;box-shadow:inset 0 -.18em #b8d1e9,0 .12em #182443;font-size:1.32em;color:#495c7a}
+#roomInfo{color:#42618b;margin-top:1em;font-size:max(14px,.89em)}
+#roomInfo:empty{display:none}
+#share{display:flex;align-items:center;position:fixed;bottom:max(1.96em,env(safe-area-inset-bottom));right:max(2em,env(safe-area-inset-right));padding:.6em 1em .66em .64em;gap:.6em;border-radius:1.26em}
+#share img{width:6.4em;height:6.4em;border-radius:.56em}
+#share strong{font-weight:400;font-size:1.23em}
+#share input{display:block;background:none;border:none;color:#344d74;font-size:max(14px,.91em);margin:.16em 0 .51em;width:14em;padding:0}
+#copy{font-size:.96em;background:#215cd5;color:white;padding:.46em .95em;border-radius:.6em;box-shadow:0 .15em #102b86}
+#slots{margin:.92em 0;display:grid;gap:.32em}
+.runner{display:flex;align-items:center;gap:.58em;background:#e8f3ff;border-radius:.75em;padding:.5em .68em}
+.runner b{font-size:1.15em;font-weight:400;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.runner small{color:#395c8a;margin-left:auto;white-space:nowrap;font-size:.92em!important}
+.suit{width:1.15em;height:1.15em;display:inline-block;border-radius:50%;border:2px solid #152043;box-shadow:inset 0 .16em #fffa,inset 0 -.17em #17275944;flex-shrink:0;background:var(--suit)}
+#stages{display:grid;grid-template-columns:repeat(3,1fr);background:#192649;border-radius:.73em;padding:.18em;gap:.17em}
+#stages button{color:white;padding:.61em 0;border-radius:.59em}
+#stages .selected{background:#4ae4ff;color:#182443}
+#tags{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:.58em;margin:.78em 0 .45em;width:100%;font-size:max(14px,.93em)}
+#tags i{display:block;border:2px solid var(--ink);padding:.16em;border-radius:2em;background:#99abc9;width:2.48em}
+#tags i:before{content:'';display:block;width:.9em;height:.9em;box-shadow:0 .09em .11em #17294970;background:white;border-radius:100%}
+#tags[aria-pressed="true"] i{background:#05b06f}
+#tags[aria-pressed="true"] i:before{margin-left:auto}
+.textBtn{color:#395787;margin:1.13em 0 0;font-size:max(14px,.91em);text-decoration:underline;text-underline-offset:.18em}
+#raceDisplay,#names{position:fixed;inset:0;pointer-events:none}
+#countdown,#aimTip,#reconnect,#lastLap{position:fixed;top:31%;left:50%;transform:translateX(-50%);text-align:center}
+#countdown{font:400 6.75rem/.92 Lilita,sans-serif;color:#ffdf11;--border:.52rem}
+#aimTip,#reconnect{top:auto;bottom:12%;white-space:nowrap;color:white;border-radius:1rem;background:#142043dc;padding:.63rem 1rem;font-size:max(14px,1rem)}
+#reconnect{top:12%;bottom:auto;background:#8c2454;z-index:4}
+#aimTip:empty,#lastLap:empty{display:none}
+#lastLap{top:24%;font-size:1.59rem;color:#ffdb3b}
+#names span{position:absolute;transform:translate(-50%,-100%);font-size:1.02rem;padding:.27rem .58rem;background:#142346ee;border:2px solid var(--suit);border-radius:1.4rem;white-space:nowrap}
+#standings{position:absolute;left:1.54rem;top:7.86rem;display:grid;gap:.31rem;justify-items:start}
+#standings>div{display:flex;align-items:center;gap:.48rem;border-radius:.75rem;background:#152343bc;padding:.4rem .6rem;font-size:1.05rem;white-space:nowrap}
+#standings .me{background:#102345ef;color:#ffdf28;box-shadow:0 0 0 2px #fff}
+#standings .suit{width:1rem;height:1rem}
+#standings em{font-style:normal;max-width:8em;overflow:hidden;text-overflow:ellipsis}
+#standings small{font:900 .84rem Nunito,sans-serif}
+@media(max-height:680px) and (min-width:681px){#lobby{font-size:13px}#deck{padding:1em 0}#deck .logo{font-size:.75em;margin-bottom:.95em}#roomCard{padding:1em 1.31em 1.2em}#lobby.joined #deck .logo{display:none}#slots{margin:.48em 0}#roomCard h1{font-size:1.73em}.runner{padding:.35em .55em}}
+@media(max-height:505px) and (min-width:681px){#lobby{font-size:12px;padding-left:3vw}#deck{width:27em}#deck .logo{display:none}#slots{display:grid;grid-template-columns:1fr 1fr}#slots .runner{gap:.28em;display:grid;grid-template-columns:1.35em 1fr;text-align:left}#slots small{grid-column:2;margin-left:0}#roomInfo{margin-top:.7em;font-size:12px}#tags{margin:.45em 0}#roomCard p{margin-bottom:.76em}#share{font-size:11px}#share input{font-size:12px}#standings{top:6.94rem}}
+@media(max-width:680px) and (orientation:portrait){
+  #lobby{flex-direction:column;align-items:center;justify-content:flex-start;padding:0 12px 18px;background:linear-gradient(0deg,#14285363,transparent 65%);font-size:clamp(14px,3.71vw,17px)}
+  #deck{width:min(100%,25em);padding:.65em 0 .9em;margin:0}
+  #deck .logo{font-size:.7em;margin:1em auto clamp(125px,26vh,330px)}
+  #lobby.joined .logo{margin-bottom:clamp(95px,20vh,240px)}
+  #roomCard{padding:1em 1.29em 1.16em}
+  #roomCard h1{font-size:1.8em}#roomCard p{margin-bottom:.8em}
+  #share{position:static;width:min(100%,25em);justify-content:space-between;padding:.65em 1.3em}
+  #share strong{font-size:1.1em}#share img{width:5.1em;height:5.1em}
+  #standings{left:.8rem;top:7rem}#standings em{max-width:6rem}
+}
+@media(max-width:680px) and (orientation:landscape){#lobby{font-size:11px;padding-left:2vw}#share{right:1em;bottom:1em;font-size:10px}#share input{font-size:11px}#deck .logo{display:none}#deck{width:26em}}
+body.party #startButtons{display:none}
+#stageName{margin:0 0 .45em;font-size:1.11em}
+#stages button{display:flex;align-items:center;gap:.26em;padding:.27em .25em;font-size:.97em;background:#2d3f6e}
+#stages img{height:1.9em;width:1.9em;pointer-events:none}
+#stages button.selected{background:#4ae4ff;color:#182443;box-shadow:inset 0 .12em #affffc,inset 0 -.16em #0cadda}
+#lobby.joined .logo{font-size:.68em}
+#lobby.joined #roomCard{padding:1.14em 1.17em 1.21em}
+#lobby.joined .runner{padding:.33em .58em}
+#lobby.joined #slots{margin:.6em 0}
+#lobby.joined #roomInfo,#lobby.joined #leave{margin-top:.7em}
+#lastLap{top:7.7rem;left:auto;right:1.5rem;transform:none;font-size:1.2rem}
+@media(max-height:765px){#lobby.joined .logo{display:none}}
+@media(max-width:680px) and (orientation:portrait){
+  #lobby.joined .logo{margin-bottom:clamp(24px,calc(100vh - 744px),180px)}
+  #standings em{max-width:4.4rem}
+  #standings{font-size:.8rem}
+  #standings>div{font-size:.92rem;padding:.28rem .46rem;gap:.34rem}
+}
+@media(max-height:505px){
+  #lobby.joined #roomCard{padding:.62em 1em}
+  #lobby.joined .runner small,#lobby.joined #roomInfo{display:none}
+  #lobby.joined .runner{padding:.22em .34em}
+  #lobby.joined #slots{margin:.4em 0}
+  #lobby.joined #stages button{padding:.13em .31em}
+  #lobby.joined #leave{margin:.43em 0 0}
+  #lobby.joined .gold{margin-top:.37em}
+}
+#modes{display:flex;gap:.38em;justify-content:space-between;margin:.85em 0 1em}
+#modes button{border:2px solid #1d3052;color:#293a63;flex:1;border-radius:.78em;display:flex;align-items:center;justify-content:center;gap:.28em;font-size:1.12em;background:#dcecff;padding:.51em 0 .57em;box-shadow:inset 0 -.145em #bccfea,0 .115em #182443}
+#modes svg{height:1.18em;width:1.18em;fill:currentColor}
+#modes [aria-pressed=true]{background:linear-gradient(#82ffe8,#3ce5df);box-shadow:inset 0 -.14em #14baa9,0 .115em #182443;color:#122647}
+#modes button[data-mode=battle][aria-pressed=true]{background:linear-gradient(#ff789f,#ed2766);color:white;box-shadow:inset 0 -.15em #b62066,0 .115em #182443}
+#roomCard #teamInfo{font-size:max(12px,.89em);margin:.66em auto .36em}
+#returnRoom{margin-right:1em}
+#arenaInfo{padding:1.7em .88em;text-align:left;color:white;border:.2em solid var(--ink);border-radius:1em;background:repeating-linear-gradient(120deg,transparent 0 14px,#ffffff09 14px 24px),linear-gradient(116deg,#141e5e,#1763b5 60%,#ff2f79 61%,#761fb5);position:relative;overflow:hidden}
+#arenaInfo strong{display:block;font-weight:400;font-size:1.81em;text-shadow:0 .09em #182443}
+#arenaInfo span{display:inline-block;margin-top:.33em;color:#94feff;font-size:1.13em}
+#arenaInfo i{position:absolute;right:.42em;top:50%;transform:translateY(-54%) rotate(-9deg);font-size:3.21em;color:#ffe047;text-shadow:0 .069em #182443;-webkit-text-stroke:.088em #182443;paint-order:stroke fill}
+#mission{position:absolute;bottom:2rem;left:50%;transform:translateX(-50%);border-radius:2rem;background:#13234cdb;box-shadow:0 .17rem #0c132d;color:white;border:2px solid #83fff2;padding:.54rem .96rem;font-size:1.08rem;white-space:nowrap}
+#mission:empty{display:none}
+#standings small{color:#ffeeb9}
+#standings{top:8.8rem}
+@media(max-width:680px) and (orientation:portrait){
+  #lobby.joined .logo{margin-bottom:clamp(10px,calc(100vh - 818px),135px)}
+  #mission{bottom:19%;font-size:1.12rem}
+  #standings{top:9.15rem}
+}
+@media(max-height:555px) and (orientation:landscape){
+  #lobby.joined #deck{margin:auto 0;padding:.53em 0 .94em}
+  #lobby.joined #roomCard{padding:.55em 1em .66em}
+  #lobby.joined #modes{margin:.45em 0 .61em}
+  #lobby.joined #teamInfo{font-size:11px;margin:.5em auto 0}
+  #modes button{padding:.26em .1em .34em}
+  #mission{bottom:auto;top:6.01rem;font-size:1rem}
+  #standings{top:6.89rem}
+}
+@media(pointer:coarse){
+  #mission{bottom:auto;top:7.2rem;max-width:54vw;white-space:normal;text-align:center}
+  #hud:has(#boss:not([hidden]))~#raceDisplay #mission{display:none}
+}
+@media(pointer:coarse) and (max-width:620px){
+  #mission{top:auto;bottom:22%;max-width:76vw}
+}
+
+/* Room codes */
+#lobby[hidden],#share[hidden]{display:none}
+#lobby #create.secondary{display:block;width:100%;margin-top:.69em;font-size:1.16em;padding:.6em .2em .7em;border-radius:.7em}
+#backSolo{display:block;margin:1em auto 0}
+#share small{display:block;font:900 .8em Nunito,sans-serif;color:#5a6d90;text-transform:uppercase;letter-spacing:.08em}
+
+/* ---- Combat theme for the multiplayer lobby ---- */
+#lobby{background:linear-gradient(95deg,#0a0b0cdd,#0a0b0c66 42%,transparent 68%)}
+.logo{transform:none}
+.logo div{letter-spacing:.07em;filter:drop-shadow(0 .05em 0 #000) drop-shadow(0 .1em .15em #000c)}
+.logo span,.logo span:nth-child(n){color:#ddd6c5;-webkit-text-stroke:0;text-shadow:none;transform:none}
+.logo strong{background:var(--gold);color:#15120d;border-radius:0;transform:none;letter-spacing:.12em;clip-path:var(--cut)}
+#roomCard,#share{color:var(--text);background:var(--scuff),var(--panel);border:1px solid var(--line);box-shadow:inset 0 2px 0 var(--gold),0 1rem 2rem #000c}
+#roomCard h1{text-transform:uppercase;letter-spacing:.06em;color:#efe9da}
+#roomCard p,#roomInfo,.textBtn,#share input,#share small{color:var(--muted)}
+#roomCard label{color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-size:.82em}
+#nickname{background:#0d0f10;border:1px solid var(--line);border-radius:0;color:#ece6d6;box-shadow:inset 0 .15em .3em #000a}
+#nickname:focus{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+#nickname::placeholder{color:#5c5850}
+#lobby .gold,#lobby .secondary,#lobby #codeRow .gold,#lobby #codeRow .secondary,#lobby #create.secondary{border-radius:0;border-width:1px}
+#lobby .gold:disabled,#lobby .secondary:disabled{background:#26292c;color:#666258;box-shadow:none}
+#copy{background:var(--gold);color:#15120d;border-radius:0;box-shadow:none;text-transform:uppercase;letter-spacing:.06em}
+#share img{border-radius:0;filter:grayscale(1) contrast(1.1)}
+.runner{background:#ffffff0a;border-radius:0;border-left:.22em solid var(--suit)}
+.runner small{color:var(--muted)}
+.suit{border-radius:1px;border:1px solid #000;box-shadow:none}
+#stages{background:#0d0f10;border-radius:0}
+#stages button{background:#2a2e31;border-radius:0}
+#stages button.selected,#stages .selected{background:var(--gold);color:#15120d;box-shadow:none}
+#stages img{filter:saturate(.4)}
+#modes button{border:1px solid #000;color:var(--text);border-radius:0;background:linear-gradient(#464c51,#272b2e);box-shadow:inset 0 1px #ffffff22}
+#modes [aria-pressed=true]{background:linear-gradient(#e3b04f,#b17b22);color:#15120d;box-shadow:none}
+#modes button[data-mode=battle][aria-pressed=true]{background:linear-gradient(#b8432c,#6e1a10);color:#f3e6d4}
+#modes svg{filter:saturate(0) brightness(.9)}
+#tags i{border:1px solid #000;border-radius:0;background:#3a3f44}
+#tags i:before{border-radius:0;background:var(--text)}
+#tags[aria-pressed="true"] i{background:var(--gold)}
+#arenaInfo{border:1px solid #000;border-radius:0;background:repeating-linear-gradient(120deg,transparent 0 14px,#ffffff07 14px 24px),linear-gradient(116deg,#1c1f22,#3a3f44 60%,#7a2216 61%,#3a0e09)}
+#arenaInfo span{color:#e2c06a}
+#arenaInfo i{color:var(--gold);-webkit-text-stroke:0;text-shadow:0 .06em 0 #000}
+#countdown{color:var(--gold)}
+#mission{background:#121415e6;border:1px solid var(--line);box-shadow:none}
+#aimTip{background:#121415e6}
+#reconnect{background:#6e1a10;border-radius:0}
+#names span{background:#121415ee;border:1px solid var(--suit)}
+#standings>div{background:#121415c4}
+#standings .me{background:#1d2022ef;color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+#standings small{color:var(--muted)}
+#roomCard,#share{border-radius:0;clip-path:polygon(1em 0,100% 0,100% calc(100% - 1em),calc(100% - 1em) 100%,0 100%,0 1em)}
+
+/* Private, link-only rooms */
+#lobby button[hidden]{display:none}
+#lobby #join+#create.secondary{margin-top:.6em}
+#share p{margin:.15em 0 .45em;font-size:.82em;opacity:.75}

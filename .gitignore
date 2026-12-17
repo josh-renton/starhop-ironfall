@@ -1,0 +1,16 @@
+node_modules/
+.DS_Store
+.playtest/
+
+# Skywild is a separate game that shares this folder. It stays local and is
+# not part of the Starhop: Ironfall repository.
+/Skywild.html
+/README.md
+/build.mjs
+/src/
+/assets/
+/tests/campaign.mjs
+/previews/Flagship.jpg
+/previews/Spice-Sea.jpg
+/previews/Timon-and-Pumbaa.jpg
+/previews/Whispering-Falls.jpg

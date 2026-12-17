@@ -1,0 +1,12 @@
+{
+  "name": "skywild",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/campaign.mjs",
+    "start": "node build.mjs --serve"
+  },
+  "dependencies": {"three":"0.180.0"},
+  "devDependencies": {"esbuild":"0.27.3", "playwright-core":"1.56.1"}
+}

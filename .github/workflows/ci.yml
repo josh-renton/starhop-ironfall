@@ -1,0 +1,67 @@
+# Checks every push and pull request. Render deploys main only after these pass.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  campaign:
+    name: Campaign simulation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: node hop/build.mjs
+      - run: node tests/starhop.mjs
+
+  server:
+    name: Server and rooms
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            hop/online/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund --prefix hop/online
+      - run: node hop/build.mjs
+      - run: node tests/starhop-online.mjs
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t ironfall .
+      - name: Start the container and check it serves the game
+        run: |
+          docker run -d --name ironfall -p 8080:8080 -e PUBLIC_ORIGIN=http://localhost:8080 ironfall
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8080/healthz && break
+            sleep 1
+          done
+          curl -fsS http://localhost:8080/healthz
+          curl -fsS -o /dev/null -w 'page %{http_code} %{size_download} bytes\n' http://localhost:8080/
+      - if: always()
+        run: docker logs ironfall || true

@@ -1,0 +1,56 @@
+<section id="lobby" aria-label="Starhop: Ironfall multiplayer" hidden>
+  <div id="deck">
+    <header class="logo" aria-label="Starhop: Ironfall">
+      <div aria-hidden="true"><span>S</span><span>T</span><span>A</span><span>R</span><span>H</span><span>O</span><span>P</span></div>
+      <strong><svg><use href="#flag"/></svg>Ironfall</strong>
+    </header>
+    <div id="roomCard">
+      <form id="enter">
+        <h1 id="roomHeading">Squad up</h1>
+        <p id="caption">Rooms are private. Create one, then send its invite link to the friends you want in.</p>
+        <label for="nickname">Your callsign</label>
+        <input id="nickname" placeholder="Enter a callsign" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false">
+        <button class="gold" id="join" type="button" hidden disabled>Join squad</button>
+        <button class="gold" id="create" type="button" disabled>Create a private room</button>
+        <button id="backSolo" class="textBtn" type="button">‹ Back to solo</button>
+      </form>
+      <section id="waiting" hidden>
+        <h1 id="roomTitle">Starting grid</h1>
+        <div id="slots"></div>
+        <div id="options">
+          <div id="modes" role="group" aria-label="Game mode">
+            <button data-mode="coop"><svg viewBox="0 0 32 32"><circle cx="10" cy="10" r="6"/><circle cx="23" cy="12" r="5"/><path d="M1 27v-3a9 9 0 0 1 18 0v3zM21 27v-3q0-4-2-5a8 8 0 0 1 12 6v2z"/></svg>Co-op</button>
+            <button data-mode="race"><svg viewBox="0 0 32 32"><path d="M4 3h4v26H4zM10 4h18v15H10z"/><path fill="#8298bb" d="M10 4h6v5h-6zM22 4h6v5h-6zM16 9h6v5h-6zM10 14h6v5h-6zM22 14h6v5h-6z"/></svg>Race</button>
+            <button data-mode="battle"><svg viewBox="0 0 32 32"><path d="M18 1 4 19h10l-2 12 16-19H18z"/></svg>1v1</button>
+          </div>
+          <div id="arenaInfo" hidden><strong>The Crucible</strong><span>1v1 Battle</span><i>VS</i></div>
+          <div id="stageName"></div>
+          <div id="stages" role="group" aria-label="Course"></div>
+          <p id="teamInfo">Link the pads, heal each other and take turns breaking boss shields.</p>
+          <button id="tags" aria-pressed="true">Rivals can hit each other <i></i></button>
+        </div>
+        <button id="startRace" class="gold">Start race</button>
+        <button id="returnRoom" hidden class="textBtn">Back to lobby</button>
+        <button id="leave" class="textBtn">Leave room</button>
+      </section>
+      <div id="roomInfo" aria-live="polite">Connecting to the host…</div>
+    </div>
+  </div>
+  <aside id="share" hidden>
+    <img id="qr" width="114" height="114" alt="Scan to join this room">
+    <div><small>Private room</small><strong>Invite friends</strong>
+      <p>Only people with this link can join.</p>
+      <input id="addr" aria-label="Room link" readonly>
+      <button id="copy" type="button">Copy link</button>
+    </div>
+  </aside>
+</section>
+<div id="raceDisplay" hidden>
+  <div id="mission"></div>
+  <div id="names"></div>
+  <div id="standings"></div>
+  <div id="countdown" class="out"></div>
+  <div id="aimTip"></div>
+  <div id="lastLap" class="out"></div>
+</div>
+<div id="reconnect" hidden role="status">Reconnecting to the race…</div>

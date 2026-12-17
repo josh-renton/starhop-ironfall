@@ -1,0 +1,688 @@
+import {Vector3,Ray,Box3,Sphere,Euler,MathUtils} from 'three'
+import {creaturePose,creatureAttack} from './creatures.js'
+import {LIVES,spawnPoint} from './rules.js'
+import {generate,courses} from './levels.js'
+import {platforms,encounter} from './obstacles.js'
+import {strike,bossPose,duel,stepZones} from './duel.js'
+import {WEAPONS,weaponIndex,SHIELD,RESPAWN} from './arsenal.js'
+const clamp=MathUtils.clamp, approach=(v,end,max)=>v+clamp(end-v,-max,max)
+const V=Vector3,dir=new V(),vec=new V(),ray=new Ray(),bounds=new Box3(),ball=new Sphere(),aimEuler=new Euler(),spreadEuler=new Euler()
+const inside=(o,p,pad=.21)=>Math.abs(o.x-p.x)<p.w/2+pad&&Math.abs(o.z-p.z)<p.l/2+pad
+const boxHit=(o,b,ext=.88)=>Math.abs(o.x-b.x)<ext&&Math.abs(o.z-b.z)<ext
+// Effect palettes: brass and sparks, steel shards, and bloody impacts.
+const gold=[0xd6a03c,0xffe0a0,0x8a6420],cyan=[0x9aa6ad,0xd8d2c4,0x4c5257],pink=[0x8e1a14,0xc23a24,0x3a0b08]
+const tints={shield:[0x9cc4d4,0xd8d2c4,0x5f7f8f],scatter:[0x7d8a4a,0xd8d2c4,0xd6a03c],
+  lance:[0x9b6be0,0xe4d8f0,0x4c2c8a],rocket:[0xff7a1a,0xffd27a,0x2a2826]}
+export const CAPACITY=18
+// The rifle carries a limited reserve. Scrap, crystals, supply crates and
+// checkpoints top it up, and a fresh life starts with the standard issue.
+export const RESERVE=36,RESERVE_MAX=72
+// Scrap pays out one round per five pieces collected.
+export const SCRAP_ROUNDS=1,SCRAP_EVERY=5,GEM_ROUNDS=6,CRATE_ROUNDS=9
+// With nothing left to shoot, the fire button swings the rifle butt instead.
+export const PUNCH={range:2.7,power:2,cool:.48}
+// A dry rifle in a live boss fight gets a magazine dropped in every few seconds.
+export const DROP=8
+export class Game {
+  constructor(view,sound,event){
+    this.view=view;this.sound=sound;this.event=event
+    this.keys=new Set();this.pos=new V();this.vel=new V()
+    this.stick={x:0,y:0};this.down={}
+  }
+  // run: {seed, tier, carry}. A seed reshapes the course, the tier toughens it,
+  // and carry is the loadout brought over from the previous course.
+  load(index,bossOnly=false,mode='solo',players=1,side=1,run={}){
+    this.mode=mode;this.side=side;this.battle=mode==='battle';this.coop=mode==='coop'
+    this.lives=LIVES;this.out=false
+    this.seed=this.battle?0:run.seed||0;this.tier=this.battle?0:run.tier||0
+    this.heat=index+.4*this.tier
+    this.index=index;this.course=generate(index,players,mode,{seed:this.seed,tier:this.tier})
+    this.boss=this.course.boss;this.respawn=null;this.hazardHint=""
+    this.bossMessage=false;this.post=bossOnly;this.active=false;this.won=false
+    this.bossOnly=bossOnly
+    if(bossOnly){
+      this.respawn=this.boss.p
+      this.course.items=this.course.items.filter(a=>a.power&&a.p===this.boss.p);this.course.gates=[]
+      this.course.foes=[this.boss]
+    }
+    this.shots=[];this.coins=0;this.gems=0;this.pops=0;this.score=0
+    this.chain=0;this.chainTimer=0;this.elapsed=0;this.time=0;this.falls=0
+    this.total=this.course.items.filter(o=>o.type==='coin').length+3*this.course.blocks.filter(b=>b.prize).length
+    this.reset();this.patrol(0)
+    if(run.carry)this.equip(run.carry)
+    this.sound.setLevel(index);this.view.load(this)
+  }
+  // The weapons, armour and rifle rounds that travel to the next course.
+  loadout(){
+    return {stock:{...this.stock},shield:this.shield,reserve:this.reserve,weapon:this.weapon}
+  }
+  equip(kit){
+    for(const w of WEAPONS.slice(1))this.stock[w.id]=Math.min(w.max,Math.max(0,kit.stock?.[w.id]|0))
+    this.shield=Math.min(SHIELD,Math.max(0,kit.shield|0))
+    this.reserve=Math.min(RESERVE_MAX,Math.max(RESERVE,kit.reserve|0))
+    this.weapon=this.shown=this.owned(kit.weapon|0)?kit.weapon|0:0
+  }
+  resupply(dt){
+    const fight=!this.battle&&this.respawn===this.boss.p&&!this.boss.dead&&!this.out
+    if(!fight||this.ammo||this.reserve){this.drop=0;return}
+    this.drop=(this.drop||0)+dt
+    if(this.drop<DROP)return
+    this.drop=0;this.rounds(CAPACITY);this.sound.play('reload')
+    this.event('notice','Ammo drop  ·  +'+CAPACITY+' rounds',1.1)
+  }
+  rounds(n){this.reserve=Math.min(RESERVE_MAX,this.reserve+n);this.dry=false}
+  release(){
+    this.down={};this.keys.clear();this.stick.x=this.stick.y=0
+    this.jumpBuffer=0;this.fireBuffer=false
+  }
+  reset(){
+    const p=this.respawn??(this.post?this.course.checkpoint:this.course.platforms[0])
+    // A rush duel must be won on three hearts. During a full course the
+    // boss keeps its damage, including in a shared race.
+    if(this.bossOnly){
+      Object.assign(this.boss,{hp:this.boss.max,mask:0,stage:1,cycle:0,awake:false})
+    }
+    this.zones=[];this.hazardHint=''
+    this.boss.cool=1.9;this.boss.charge=0;this.boss.alert=''
+    this.sound.setBoss?.(0)
+    this.lastFloor=p.y;this.ground=this.below=p;this.pos.set(p.x,p.y,p.end?p.z+7.85:this.post?p.z-.36:0)
+    this.vel.set(0,0,0);this.yaw=0;this.pitch=p.end?.08:-.13
+    if(this.battle){
+      const spot=spawnPoint(this.side)
+      this.pos.set(spot.x,spot.y,spot.z);this.yaw=spot.yaw;this.pitch=-.045
+    }
+    this.iceTime=0;this.heart=3;this.ammo=CAPACITY;this.reserve=RESERVE;this.dry=false;this.bash=0;this.rush=0;this.spare=true;this.cool=0
+    this.chain=0;this.chainTimer=0;this.squish=0;this.delay=0;this.iFrames=1.3
+    this.aim=this.sprint=this.reload=this.walk=this.tilt=this.hit=this.hurtFlash=this.land=this.shot=0
+    this.shots=[];this.coyote=.12;this.jumpBuffer=0;this.fireBuffer=false
+    // Losing a life costs the shield and special weapons. Their pickups return.
+    this.weapon=this.shown=this.last=0;this.swap=0;this.shield=0;this.shieldFlash=0;this.rockets=[]
+    this.stock={scatter:0,lance:0,rocket:0}
+    if(!this.net)for(const a of this.course.items)if(a.power){a.got=false;a.back=0}
+    for(const a of this.course.items)a.pending=0
+    for(const f of this.course.foes)f.cool=Math.max(f.cool,1.34)
+  }
+  look(x,y){
+    this.yaw-=x;this.pitch=clamp(this.pitch-y,-1.41,1.34)
+  }
+  jump(){
+    if(this.delay||this.won)return
+    this.jumpBuffer=.155
+  }
+  refill(manual=false){
+    if(this.won||this.weapon||this.reload||this.delay||this.ammo===CAPACITY)return
+    if(!this.reserve){
+      if(manual&&!this.ammo)this.event('notice','Out of rounds  ·  grab scrap or a crate',1.1)
+      return
+    }
+    this.sound.play('reload');this.reload=1
+  }
+  owned(i){return i===0||this.stock[WEAPONS[i].id]>0}
+  select(i){
+    if(i===this.weapon||this.won||this.out||this.delay||!WEAPONS[i])return false
+    if(!this.owned(i)){
+      this.event('notice','No '+WEAPONS[i].name+' yet',.8);this.sound.play('empty');return false
+    }
+    this.last=this.weapon;this.weapon=i;this.swap=1;this.reload=0;this.cool=Math.max(this.cool,.12)
+    this.sound.play('swap')
+    return true
+  }
+  cycle(step){
+    for(let n=1;n<WEAPONS.length;n++){
+      const i=(this.weapon+step*n+WEAPONS.length*4)%WEAPONS.length
+      if(this.owned(i))return this.select(i)
+    }
+    return false
+  }
+  quick(){return this.owned(this.last)&&this.last!==this.weapon?this.select(this.last):this.cycle(1)}
+  collect(a){
+    const type=a.type
+    this.view.spray(a.p.x+a.dx,a.p.y+a.h,a.p.z+a.dz,14,tints[type],.55)
+    this.sound.play('powerup')
+    if(type==='shield'){
+      this.shield=SHIELD;this.shieldFlash=1
+      this.event('notice','Armor Plate!  Blocks '+SHIELD+' hits',1.4)
+      return
+    }
+    const i=weaponIndex[type],w=WEAPONS[i],had=this.stock[type]
+    this.stock[type]=Math.min(w.max,had+w.give)
+    this.event('notice',had?w.short+' ammo  +'+w.give:w.name+'!   Press '+(i+1),1.5)
+    if(!had&&this.weapon!==i)this.select(i)
+  }
+  die(fall,confirmed=false){
+    if(this.delay||this.won||this.out)return
+    if(!confirmed&&this.net)this.net.lost(fall)
+    this.heart=0;this.lives=Math.max(0,this.lives-1)
+    this.falls++;this.sound.play(fall?'fall':'hurt')
+    this.hurtFlash=1;this.release()
+    if(!this.lives){
+      this.out=true;this.active=false;this.sound.setBoss?.(0)
+      this.event('over');return
+    }
+    this.delay=this.battle?1.05:.8
+    this.event('notice',(fall?'Off the edge!':'Down!')+'  ·  '+this.lives+(this.lives===1?' life left':' lives left'),this.delay)
+  }
+  hurt(){
+    if(this.iFrames>0||this.delay||this.won||this.out)return false
+    if(this.shield>0){
+      this.shield--;this.iFrames=1.1;this.shieldFlash=1;this.sound.play('shieldHit')
+      this.event('notice',this.shield?'Armor  ·  '+this.shield+' left':'Armor broken!',.75)
+      return false
+    }
+    this.iFrames=1.55;this.hurtFlash=1;this.chainTimer=0
+    if(--this.heart<=0)this.die(false)
+    else this.sound.play('hurt')
+    return true
+  }
+  damage(f,stomp=false,reply=null,orb=-1,power=1,pierce=false){
+    if(f.dead||(!reply&&this.out))return
+    if(!reply&&!pierce&&f.closed&&(!stomp||f.kind!=='shell')){this.sound.play('shield');return}
+    if(f===this.boss&&!reply){
+      if(this.coop&&orb>=0&&this.net?.shieldTurn()){
+        this.event('notice','Let a teammate hit the next crystal',.85);return
+      }
+      if(f.distance>21.6){this.event('notice','Get closer to the arena',.64);return}
+      if(f.mask&&orb<0){this.sound.play('shield');return}
+    }
+    if(this.net&&!reply)return this.net.damage(f,stomp,orb,power)
+    const stage=f.stage,mask=f.mask
+    if(reply){
+      f.hp=reply.hp
+      if(f.spec){f.stage=reply.stage;f.mask=reply.mask;orb=reply.orb}
+    }else if(!strike(f,stomp,orb,power))return
+    if(f.keeper&&f.hp<=0){
+      this.sound.play('checkpoint')
+      this.event('notice',this.coop&&!this.net?.alone?.()?'Keeper down! Stand on both pads':'Keeper down! Gate open',1.4)
+    }
+    if(f.spec){
+      if(f.hp<=0){
+        this.shots=[];this.zones=[]
+        this.sound.setBoss?.(0);this.sound.play('bossDown')
+        if(!this.bossOnly)this.event('notice','Gate open!',1.65)
+      }else if(stage!==f.stage){
+        this.sound.play('phase')
+        f.cool=1.64;f.alert='';f.charge=0
+        this.event('notice','Phase '+f.stage,1.05)
+        this.view.spray(f.x,f.y+1,f.z,24,gold)
+      }
+      if(orb>=0&&mask){
+        const q=f.orbs[orb]
+        if(q)this.view.spray(q.x,q.y,q.z,17,cyan)
+        this.sound.play('break')
+        if(!reply||reply.mine){this.hit=.16;this.popped=false}
+        if(!f.mask)this.event('notice','Shield down!',.8)
+        return
+      }
+    }
+    if(reply&&!reply.mine){
+      f.flash=.14
+      if(f.hp<=0){
+        f.dead=true;this.view.spray(f.x,f.y+f.r,f.z,24)
+        if(f===this.boss){this.shots=[];this.event('notice','Gate open!',1.6)}
+      }
+      return
+    }
+    f.flash=.14;this.hit=.155
+    this.popped=f.hp<=0
+    if(!this.popped){
+      this.sound.play('hit')
+      this.view.spray(f.x,f.y+f.r,f.z,6,cyan,.42)
+      return
+    }
+    f.dead=true;this.pops++
+    if(this.chainTimer<=0)this.chain=0
+    this.chain=Math.min(5,this.chain+1);this.chainTimer=4.25
+    const pts=f===this.boss?1500:(stomp?150:100)*this.chain
+    this.score+=pts
+    this.event('points','+'+pts+(stomp?'  STOMP':this.chain>1?'  ×'+this.chain:''))
+    this.sound.play(stomp?'stomp':'pop')
+    this.view.spray(f.x,f.y+f.r,f.z,f===this.boss?96:24,undefined,f===this.boss?1.6:1)
+    if(this.chain===3&&f!==this.boss){
+      this.rush=6;this.reload=0;this.ammo=CAPACITY
+      this.sound.play('bonus');this.event('notice','Adrenaline!',1.15)
+    }
+    if(f===this.boss){
+      if(this.bossOnly)this.finish()
+      else this.event('notice','Gate open! Run through',2.2)
+      this.shots=[]
+    }
+  }
+  bonus(b,reply=null){
+    if(b.used||b.gone)return
+    if(this.net&&!reply)return this.net.block(b)
+    if(b.lock){
+      b.gone=true;this.sound.play('break');this.view.spray(b.x,b.y,b.z,27,cyan)
+      if(!reply||reply.mine){this.score+=125;this.event('points','+125  OPEN')}
+      return
+    }
+    if(reply&&!reply.mine){
+      if(b.prize)b.used=true
+      else b.gone=true
+      this.view.spray(b.x,b.y,b.z,12,gold)
+      return
+    }
+    if(!b.prize){
+      b.gone=true;this.sound.play('pop')
+      this.view.spray(b.x,b.y,b.z,21,[0xd54815,0xeb6c2f,0xffad5e])
+    }else{
+      b.used=true;b.bump=1;this.sound.play('bonus')
+      this.coins+=3;this.score+=150;this.heart=Math.min(3,this.heart+1);this.rounds(CRATE_ROUNDS)
+      this.event('points','+3 SCRAP  +'+CRATE_ROUNDS+' ROUNDS');this.view.spray(b.x,b.y+.3,b.z,27,gold)
+    }
+  }
+  // Every surface, toy, enemy and incoming bubble the ray crosses, nearest first.
+  trace(from,direction,range){
+    ray.set(from,direction)
+    const hits=[]
+    const scan=(t,intersection)=>{
+      if(!intersection)return
+      const d=vec.distanceTo(from)
+      if(d<range)hits.push({t,d})
+    }
+    for(const p of this.course.platforms){
+      if(p.sunk)continue
+      bounds.min.set(p.x-p.w/2,p.cover?0:p.y-(p.move?1.7:4),p.z-p.l/2)
+      bounds.max.set(p.x+p.w/2,p.y,p.z+p.l/2)
+      scan(null,ray.intersectBox(bounds,vec))
+    }
+    for(const b of this.course.blocks){
+      if(b.gone)continue
+      if(b.lock){
+        ball.set(vec.set(b.x,b.y,b.z),.963);scan(b,ray.intersectSphere(ball,vec))
+        bounds.min.set(b.x-b.p.w/2,b.p.y,b.p.z-.16)
+        bounds.max.set(b.x+b.p.w/2,b.p.y+4.5,b.p.z+.16)
+        scan(null,ray.intersectBox(bounds,vec))
+        continue
+      }
+      bounds.min.set(b.x-.68,b.y-.68,b.z-.68)
+      bounds.max.set(b.x+.68,b.y+.68,b.z+.68)
+      scan(b,ray.intersectBox(bounds,vec))
+    }
+    for(const f of this.course.foes){
+      if(f.dead)continue
+      if(f.mask)for(const o of f.orbs){
+        if(f.mask&(1<<o.orb)){
+          ball.set(vec.set(o.x,o.y,o.z),.81+.014*from.distanceTo(vec))
+          scan(o,ray.intersectSphere(ball,vec))
+        }
+      }
+      ball.set(vec.set(f.x,f.y+f.r,f.z),f.r+.19+Math.min(.44,.021*from.distanceTo(vec)))
+      scan(f,ray.intersectSphere(ball,vec))
+    }
+    for(const shot of this.shots){
+      if(shot.dead)continue
+      ball.set(shot.pos,.49)
+      scan(shot,ray.intersectSphere(ball,vec))
+    }
+    if(this.net)for(const racer of this.net.targets()){
+      for(const h of [.48,1.39]){
+        ball.set(vec.set(racer.pos.x,racer.pos.y+h,racer.pos.z),h>1?.57:.44)
+        scan(racer,ray.intersectSphere(ball,vec))
+      }
+    }
+    return hits.sort((a,b)=>a.d-b.d)
+  }
+  popShot(shot,at){
+    shot.dead=true;this.sound.play('hit');this.hit=.135;this.popped=false
+    this.view.spray(at.x,at.y,at.z,9,pink,.6)
+  }
+  fire(){
+    if(this.out||this.cool>0||this.delay||this.won||this.swap>.3)return
+    const w=WEAPONS[this.weapon]
+    if(!this.weapon){
+      if(this.reload)return
+      if(!this.ammo){
+        // Dry rifle: fall back to any special weapon that still has ammo, then fists.
+        if(!this.reserve){
+          if(this.cycle(1))return
+          return this.punch()
+        }
+        this.sound.play('empty')
+        this.refill(true);return
+      }
+      if(!this.rush)this.ammo--
+      this.cool=this.rush?.094:.142
+    }else{
+      if(!this.stock[w.id]){this.select(0);return}
+      if(!this.rush)this.stock[w.id]--
+      this.cool=w.cool*(this.rush?.7:1)
+    }
+    this.shot=1;this.fireBuffer=false
+    this.sound.play(this.weapon?w.id:'shoot')
+    aimEuler.set(this.pitch-this.tilt,this.yaw,0,'YXZ')
+    dir.set(0,0,-1).applyEuler(aimEuler)
+    const from=this.pos.clone();from.y+=1.95
+    const barrel=new V(.46*(1-this.aim),-.27+.15*this.aim,-.94).applyEuler(aimEuler).add(from)
+    if(w.id==='rocket'){
+      // Launch along the sight line so the rocket lands under the reticle.
+      this.rockets.push({pos:from.clone().addScaledVector(dir,.7),from:barrel.clone(),v:dir.clone().multiplyScalar(w.speed),life:w.range/w.speed})
+      this.vel.addScaledVector(dir,-1.6)
+      return
+    }
+    if(w.id==='scatter')return this.scatter(from,barrel,w)
+    if(w.id==='lance')return this.lance(from,barrel,w)
+    const [first]=this.trace(from,dir,w.range),target=first?.t
+    const to=ray.at(first?.d??w.range,new V())
+    this.view.pulse(barrel,to)
+    this.net?.blast(barrel,to,target?.player,1,'bubble')
+    if(target?.player!=null)return
+    if(target?.orb!=null)this.damage(this.boss,false,null,target.orb)
+    else if(target?.kind)this.damage(target)
+    else if(target?.pos)this.popShot(target,to)
+    else if(target)this.bonus(target)
+    else if(first)this.view.spray(to.x,to.y,to.z,5,cyan,.37)
+  }
+  punch(){
+    this.cool=PUNCH.cool;this.bash=1;this.fireBuffer=false
+    if(!this.dry){this.dry=true;this.event('notice','Out of rounds  ·  melee strikes',1.2)}
+    this.sound.play('punch')
+    aimEuler.set(this.pitch-this.tilt,this.yaw,0,'YXZ')
+    dir.set(0,0,-1).applyEuler(aimEuler)
+    const from=this.pos.clone();from.y+=1.7
+    const [first]=this.trace(from,dir,PUNCH.range),target=first?.t
+    const to=ray.at(first?.d??PUNCH.range,new V())
+    if(!first)return
+    this.net?.blast(from,to,target?.player,1,'punch')
+    if(target?.player!=null)return
+    this.hit=.135
+    if(target?.orb!=null)this.damage(this.boss,false,null,target.orb)
+    else if(target?.kind)this.damage(target,false,null,-1,PUNCH.power,true)
+    else if(target?.pos)this.popShot(target,to)
+    else if(target)this.bonus(target)
+    this.view.spray(to.x,to.y,to.z,8,[0x8a8178,0xd8cfc0,0x4a4440],.45)
+  }
+  scatter(from,barrel,w){
+    const tally=new Map(),blocks=new Set()
+    let orb=null,player=null,onPlayer=0
+    const centre=new V(),pellet=new V()
+    for(let i=0;i<w.pellets;i++){
+      // One pellet down the sight line, the rest in a jittered ring around it.
+      const a=i*2*Math.PI/(w.pellets-1)+Math.random()*.6,r=i?w.spread*(.55+.45*Math.random())*(1-.4*this.aim):0
+      spreadEuler.set(this.pitch-this.tilt+Math.sin(a)*r,this.yaw+Math.cos(a)*r,0,'YXZ')
+      pellet.set(0,0,-1).applyEuler(spreadEuler)
+      const [first]=this.trace(from,pellet,w.range),t=first?.t
+      const to=ray.at(first?.d??w.range,new V())
+      if(!i)centre.copy(to)
+      this.view.pulse(barrel,to,'scatter')
+      if(t?.player!=null){player=t;onPlayer++}
+      else if(t?.orb!=null)orb??=t.orb
+      else if(t?.kind)tally.set(t,(tally.get(t)||0)+w.power)
+      else if(t?.pos){if(!t.dead)this.popShot(t,to)}
+      else if(t)blocks.add(t)
+      else if(first)this.view.spray(to.x,to.y,to.z,2,tints.scatter,.3)
+    }
+    for(const [f,n] of tally)this.damage(f,false,null,-1,Math.min(w.cap,n))
+    if(orb!=null)this.damage(this.boss,false,null,orb)
+    for(const b of blocks)this.bonus(b)
+    this.net?.blast(barrel,player?player.pos.clone().setY(player.pos.y+1):centre,player?.player,onPlayer>=4?w.pvp:1,'scatter')
+  }
+  lance(from,barrel,w){
+    let end=w.range,player=null,orb=false
+    for(const {t,d} of this.trace(from,dir,w.range)){
+      const at=ray.at(d,new V())
+      if(t===null){end=d;break}
+      if(t.player!=null){player=t;end=d;break}
+      if(t.orb!=null){if(!orb){orb=true;this.damage(this.boss,false,null,t.orb)}}
+      else if(t.kind)this.damage(t,false,null,-1,w.power,true)
+      else if(t.pos)this.popShot(t,at)
+      else{this.bonus(t);end=d;break}
+    }
+    const to=ray.at(end,new V())
+    this.view.beam?.(barrel,to,w.color)
+    this.view.spray(to.x,to.y,to.z,8,tints.lance,.5)
+    this.net?.blast(barrel,to,player?.player,w.pvp,'lance')
+  }
+  flyRockets(dt){
+    if(!this.rockets.length)return
+    const c=this.course
+    for(const r of this.rockets){
+      r.pos.addScaledVector(r.v,dt);r.life-=dt
+      const o=r.pos
+      let direct=null,hit=r.life<=0
+      if(!hit)hit=c.platforms.some(p=>!p.sunk&&inside(o,p,.05)&&o.y<p.y+.08&&o.y>(p.cover?-1:p.y-(p.move?1.7:4)))
+      if(!hit)for(const b of c.blocks){
+        if(b.gone)continue
+        if(b.lock?Math.abs(o.x-b.x)<b.p.w/2&&o.y>b.p.y&&o.y<b.p.y+4.5&&Math.abs(o.z-b.p.z)<.4:
+          Math.abs(o.x-b.x)<.78&&Math.abs(o.y-b.y)<.78&&Math.abs(o.z-b.z)<.78){hit=true;break}
+      }
+      if(!hit)for(const f of c.foes){
+        if(f.dead)continue
+        if(Math.hypot(o.x-f.x,o.y-f.y-f.r,o.z-f.z)<f.r+.38){hit=true;direct=f;break}
+        if(f.mask&&f.orbs.some((q,i)=>f.mask&(1<<i)&&Math.hypot(o.x-q.x,o.y-q.y,o.z-q.z)<.9)){hit=true;break}
+      }
+      if(!hit)for(const s of this.shots)if(!s.dead&&s.pos.distanceTo(o)<.6){hit=true;break}
+      if(!hit&&this.net)hit=this.net.targets().some(t=>Math.hypot(o.x-t.pos.x,o.y-t.pos.y-1,o.z-t.pos.z)<.85)
+      if(hit)this.explode(r,direct)
+    }
+    this.rockets=this.rockets.filter(r=>!r.dead)
+  }
+  explode(r,direct){
+    r.dead=true
+    const w=WEAPONS[weaponIndex.rocket],R=w.radius,at=r.pos
+    this.view.boom?.(at.x,at.y,at.z,R)
+    this.view.spray(at.x,at.y,at.z,34,tints.rocket,1.15)
+    this.sound.play('boom')
+    for(const f of this.course.foes){
+      if(f.dead)continue
+      if(f===this.boss&&f.mask){
+        let best=-1,near=R+.3
+        f.orbs.forEach((q,i)=>{
+          const d=Math.hypot(at.x-q.x,at.y-q.y,at.z-q.z)
+          if(f.mask&(1<<i)&&d<near){near=d;best=i}
+        })
+        if(best>=0)this.damage(f,false,null,best)
+        continue
+      }
+      if(Math.hypot(at.x-f.x,at.y-f.y-f.r,at.z-f.z)-f.r<R)this.damage(f,false,null,-1,w.power+(f===direct?1:0))
+    }
+    for(const b of this.course.blocks){
+      if(!b.gone&&!b.used&&Math.hypot(at.x-b.x,at.y-b.y,at.z-b.z)<R+.5)this.bonus(b)
+    }
+    for(const s of this.shots)if(!s.dead&&s.pos.distanceTo(at)<R){s.dead=true;this.view.spray(s.pos.x,s.pos.y,s.pos.z,6,pink,.5)}
+    // Rocket jump: a blast near your feet throws you up without hurting you.
+    const d=Math.hypot(at.x-this.pos.x,at.y-this.pos.y-.9,at.z-this.pos.z)
+    if(d<R&&!this.delay&&!this.won){
+      const push=1-Math.max(0,d-.8)/R
+      vec.set(this.pos.x-at.x,0,this.pos.z-at.z)
+      if(vec.lengthSq()>.0001)this.vel.addScaledVector(vec.normalize(),5.5*push)
+      this.launch(Math.max(this.vel.y,8+6.2*push))
+      if(push>.5)this.event('points','ROCKET JUMP')
+    }
+    const target=this.net?.targets().find(t=>Math.hypot(at.x-t.pos.x,at.y-t.pos.y-1,at.z-t.pos.z)<R)
+    this.net?.blast(r.from,at,target?.player,w.pvp,'rocket')
+  }
+  patrol(dt){
+    for(const f of this.course.foes){
+      if(f.dead)continue
+      const boss=f===this.boss
+      if(boss)bossPose(this,f)
+      else creaturePose(f,this.time)
+      f.flash=Math.max(0,(f.flash||0)-dt)
+      if(!this.active||!dt)continue
+      const horiz=Math.hypot(f.x-this.pos.x,f.z-this.pos.z)
+      if(horiz<f.r+.27&&this.pos.y<f.y+f.r*1.92&&this.pos.y+1.7>f.y){
+        if(this.vel.y<0&&this.pos.y>=f.y+f.r*1.05){
+          this.damage(f,true);this.launch(10.5)
+        }else this.hurt()
+      }
+      if(boss){duel(this,f,dt);continue}
+      creatureAttack(this,f,dt,horiz)
+    }
+    for(const o of this.shots) {
+      if(o.dead)continue
+      if(o.seek&&o.life>1.48){
+        vec.copy(this.pos).sub(o.pos);vec.y+=1
+        o.v.lerp(vec.normalize().multiplyScalar(o.speed),dt*1.45).normalize().multiplyScalar(o.speed)
+      }
+      o.pos.addScaledVector(o.v,dt);o.life-=dt
+      if(this.course.platforms.some(p=>!p.sunk&&inside(o.pos,p,0)&&o.pos.y<p.y&&o.pos.y>p.y-3)||this.course.blocks.some(b=>!b.gone&&boxHit(o.pos,b,.72)&&Math.abs(o.pos.y-b.y)<.72)){
+        o.dead=true
+      }else if(Math.hypot(o.pos.x-this.pos.x,o.pos.z-this.pos.z)<.55&&o.pos.y>this.pos.y-.22&&o.pos.y<this.pos.y+2.02){
+        o.dead=true
+        if(this.hurt()&&o.ice&&!this.delay)this.iceTime=1.4
+      }
+      if(o.dead)this.view.spray(o.pos.x,o.pos.y,o.pos.z,7,pink,.5)
+    }
+    stepZones(this,dt)
+    if(this.shots.length)this.shots=this.shots.filter(o=>o.life>0&&!o.dead)
+  }
+  launch(speed){
+    this.vel.y=speed;this.ground=null;this.spare=true;this.coyote=this.jumpBuffer=0
+  }
+  move(dt){
+    const k=this.keys,p=this.pos,v=this.vel,c=this.course
+    const key=(code)=>+k.has(code)
+    this.look((key('ArrowRight')-key('ArrowLeft'))*dt*(2.16-this.aim*1.18),(key('ArrowDown')-key('ArrowUp'))*dt*1.56)
+    let x=key('KeyD')-key('KeyA')+this.stick.x,z=key('KeyS')-key('KeyW')+this.stick.y
+    const size=Math.max(1,Math.hypot(x,z));x/=size;z/=size
+    const run=(k.has('ShiftLeft')||k.has('ShiftRight'))&&z<-.22&&!this.down.aim&&!this.down.fire&&!this.reload
+    this.sprint=approach(this.sprint,+run,dt*6)
+    const speed=(run?9.85:7.25-this.aim*3.05)*(this.iceTime>0?.66:1)
+    const dx=(x*Math.cos(this.yaw)+z*Math.sin(this.yaw))*speed
+    const dz=(z*Math.cos(this.yaw)-x*Math.sin(this.yaw))*speed
+    const accel=this.ground?.ice?10:this.ground?48:27
+    v.x=approach(v.x,dx,dt*accel);v.z=approach(v.z,dz,dt*accel)
+    this.walk+=Math.hypot(v.x,v.z)*dt*1.42
+    if(this.jumpBuffer>0&&(this.coyote>0||this.spare)){
+      const second=this.coyote<=0
+      this.launch(second?9.35:10.05);this.spare=!second
+      this.sound.play('jump')
+      if(second)this.view.spray(p.x,p.y,p.z,10,cyan,.7)
+    }
+    this.jumpBuffer-=dt;this.coyote-=dt
+    for(const b of c.blocks)if(b.bump)b.bump=Math.max(0,b.bump-dt*3.6)
+    const prev=p.y,was=this.ground
+    v.y=Math.max(-32,v.y-dt*23.8)
+    for(const axis of ['x','z']){
+      const old=p[axis];p[axis]+=v[axis]*dt
+      for(const q of c.platforms){
+        if(q.sunk||q.y<=p.y+.07||p.y<(q.cover?-.4:q.y-2.12)||!inside(p,q))continue
+        const radius=.21+(axis==='x'?q.w:q.l)*.5
+        if(Math.abs(old-q[axis])>=radius-.001){p[axis]=q[axis]+Math.sign(old-q[axis])*(radius+.0001);v[axis]=0}
+      }
+      for(const b of c.blocks){
+        if(b.lock||b.gone||!boxHit(p,b)||p.y>=b.y+.67||p.y+1.96<=b.y-.68)continue
+        if(Math.abs(old-b[axis])>=.8799){p[axis]=b[axis]+Math.sign(old-b[axis])*.8801;v[axis]=0}
+      }
+    }
+    p.y+=dt*v.y
+    this.ground=null;this.below=null
+    for(const b of c.blocks){
+      if(b.lock||b.gone||!boxHit(p,b))continue
+      if(v.y>0&&prev+1.96<=b.y-.675&&p.y+1.96>b.y-.68){
+        this.bonus(b);p.y=b.y-2.641;v.y=-.85
+      }
+      if(prev>=b.y+.674&&p.y<=b.y+.68&&v.y<=0){
+        this.ground=b;p.y=b.y+.68
+      }
+    }
+    for(const q of c.platforms){
+      if(q.sunk||!inside(p,q))continue
+      if(prev>=q.y-.075&&p.y<=q.y+.006&&v.y<=0){this.ground=q;p.y=q.y}
+      if(q.y<=p.y+.012&&(!this.below||q.y>this.below.y))this.below=q
+    }
+    if(this.ground){
+      const q=this.ground
+      if(!was&&v.y<-3){this.land=1;this.sound.play('land')}
+      v.y=0;this.coyote=.12;this.spare=true
+      if(q.spring&&Math.abs(p.x-q.x)<1.11&&Math.abs(p.z-q.z+.95)<1.17){
+        this.pad=q;this.squish=1;this.launch(18.3)
+        this.sound.play('spring');this.view.spray(p.x,p.y+.2,p.z,17,gold)
+      }
+      if(q.end&&this.respawn!==q){
+        this.respawn=q;this.heart=3;this.reserve=Math.max(this.reserve,RESERVE)
+      }
+      if(q.check&&(!this.respawn||q.i>this.respawn.i)){
+        this.respawn=q
+        this.post=true;this.heart=3;this.ammo=CAPACITY;this.reserve=Math.max(this.reserve,RESERVE);this.sound.play('checkpoint')
+        this.event('notice','Checkpoint!',1.8)
+        this.view.spray(q.x,q.y+3,q.z,46)
+      }
+      this.lastFloor=p.y
+    }
+    encounter(this)
+    if(this.delay)return
+    const gate=c.goal
+    if(!this.battle&&!this.bossOnly&&Math.abs(p.x-gate.x)<2.54&&p.z<=gate.z+.68&&p.z>gate.z-1.1&&p.y>=gate.y-.2&&p.y<gate.y+3.8){
+      if(!this.boss||this.boss.dead){this.finish();return}
+      if(!this.bossMessage){this.event('notice','Defeat '+this.boss.spec.name+'!',2);this.bossMessage=true}
+    }
+    if(p.y<(this.lastFloor??0)-6.7){this.die(true);return}
+    for(const a of c.items){
+      const radius=a.p.start||a.p.move?1.27:1.04
+      if(a.got&&a.back&&this.time>=a.back){a.got=false;a.back=0}
+      // An unanswered claim lapses, so a dropped message can't hide a pickup for good.
+      if(a.pending&&this.time-a.pending>1.5)a.pending=0
+      if(a.p.sunk||a.got||a.pending||Math.abs(a.p.z+a.dz-p.z)>radius)continue
+      const ax=a.p.x+a.dx,ay=a.p.y+a.h,az=a.p.z+a.dz
+      if(Math.hypot(ax-p.x,az-p.z)>radius||p.y>ay+1.3||p.y+2.35<ay)continue
+      // In Wi-Fi play the host decides who reached a shared pickup first.
+      if(this.net){a.pending=this.time;this.net.item(a);continue}
+      this.take(a)
+    }
+  }
+  take(a){
+    const ax=a.p.x+a.dx,ay=a.p.y+a.h,az=a.p.z+a.dz
+    a.got=true;a.pending=0
+    if(a.power){
+      a.back=this.time+(this.battle?RESPAWN.battle:a.arena?RESPAWN.arena:RESPAWN.course)
+      this.collect(a);return
+    }
+    if(a.type==='gem'){
+      this.gems++;this.score+=500;this.heart=3;this.rounds(GEM_ROUNDS)
+      this.event('notice','Crystal '+this.gems+' / 3',1.35)
+    }else{
+      this.coins++;this.score+=50
+      if(this.coins%SCRAP_EVERY===0)this.rounds(SCRAP_ROUNDS)
+      if(this.coins%5===0)this.heart=Math.min(3,this.heart+1)
+    }
+    this.sound.play(a.type)
+    this.view.spray(ax,ay,az,a.type==='gem'?26:9,a.type==='gem'?pink:gold,.7)
+  }
+  finish(){
+    if(this.won||this.out||this.battle)return
+    this.won=true;this.release()
+    this.sound.play(this.index===courses.length-1?'win':'clear')
+    const q=this.course.goal
+    for(const x of [-2,0,2])this.view.spray(q.x+x,q.y+2.3,q.z-2,70,undefined,1.7)
+    this.event('finish')
+  }
+  step(dt){
+    this.time+=dt
+    if(this.won||this.out)return
+    if(this.delay>0){
+      if((this.delay-=dt)<=0){
+        this.reset();this.sound.play('respawn')
+      }
+      return
+    }
+    platforms(this,dt)
+    if(!this.active){this.patrol(0);return}
+    this.iceTime=Math.max(0,this.iceTime-dt)
+    this.elapsed+=dt;this.rush=Math.max(0,this.rush-dt)
+    this.shot=Math.max(0,this.shot-dt/.2);this.land=Math.max(0,this.land-dt/.25)
+    this.hit=Math.max(0,this.hit-dt);this.hurtFlash=Math.max(0,this.hurtFlash-dt*2)
+    this.squish=Math.max(0,this.squish-dt*2);this.iFrames-=dt;this.chainTimer-=dt
+    this.cool-=dt
+    this.swap=Math.max(0,this.swap-dt/.34);if(this.swap<.5)this.shown=this.weapon
+    this.resupply(dt)
+    this.shieldFlash=Math.max(0,this.shieldFlash-dt*2.4);this.bash=Math.max(0,(this.bash||0)-dt/.32)
+    if(this.reload>0){
+      this.reload=Math.max(0,this.reload-dt/1.05)
+      if(!this.reload){
+        const take=Math.min(CAPACITY-this.ammo,this.reserve)
+        this.ammo+=take;this.reserve-=take
+      }
+    }
+    if(this.weapon&&!this.stock[WEAPONS[this.weapon].id]&&this.cool<=0){
+      this.event('notice',WEAPONS[this.weapon].short+' empty',.8);this.select(0)
+    }
+    if(!this.weapon&&!this.ammo&&this.cool<=0)this.refill()
+    this.aim=approach(this.aim,this.down.aim&&!this.reload?1:0,dt*6.4)
+    this.tilt=approach(this.tilt,!this.ground&&!this.aim&&this.vel.y<4?.145:0,dt*.68)
+    if(this.down.fire||this.fireBuffer)this.fire()
+    if(!this.won)this.move(dt)
+    if(!this.won&&!this.out&&!this.delay)this.flyRockets(dt)
+    if(!this.won&&!this.out&&!this.delay)this.patrol(dt)
+  }
+}

@@ -1,0 +1,22 @@
+# Render Blueprint for Starhop: Ironfall.
+# In Render: New > Blueprint, pick this repository, and apply.
+services:
+  - type: web
+    name: starhop-ironfall
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    # Free: no card, sleeps after 15 idle minutes (about a minute to wake).
+    # Switch to "starter" for an always-on server.
+    plan: free
+    # Pick the region closest to your players: oregon, ohio, virginia, frankfurt or singapore.
+    region: frankfurt
+    branch: main
+    healthCheckPath: /healthz
+    # Deploy a commit to main only after GitHub Actions CI passes on it.
+    autoDeployTrigger: checksPass
+    # Rooms live in this one process's memory, so never run more than one instance.
+    envVars:
+      - key: TRUST_PROXY
+        value: "1"
+      # PUBLIC_ORIGIN defaults to the service's onrender.com address.
+      # Set it in the dashboard when you add a custom domain.
