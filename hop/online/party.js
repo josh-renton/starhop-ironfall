@@ -497,11 +497,11 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       if(!r.body.visible||r.pos.distanceTo(target)>4.3)r.pos.copy(target)
       else r.pos.lerp(target,f)
       r.body.visible=true;r.body.scale.setScalar(1)
-      r.guard.visible=s.shield>0&&fade>.3
       const delta=s.yaw-r.body.rotation.y
       r.body.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*f
       const d=cam.position.distanceTo(labelPoint.copy(r.pos).setY(r.pos.y+1.51))
       const fade=Math.min(1,Math.max(0,(d-.74)/1.18))
+      r.guard.visible=s.shield>0&&fade>.3
       r.shot=Math.max(0,r.shot-dt*5)
       r.body.userData.animate({time:g.time,dt,speed:s.speed,grounded:s.ground,shot:r.shot,pitch:s.pitch,aim:s.aim,fade})
       labelPoint.copy(r.pos);labelPoint.y+=2.23;labelPoint.project(cam)
