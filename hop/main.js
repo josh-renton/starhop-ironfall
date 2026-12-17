@@ -1,5 +1,6 @@
 import {radar} from './radar.js'
 import {createParty} from './online/party.js'
+import {Vector3} from 'three'
 import {Screen} from './renderer.js'
 import {Game,CAPACITY} from './game.js'
 import {arenas,deployment} from './survival.js'
@@ -22,6 +23,8 @@ function save(){try{localStorage.setItem('starhop-1',JSON.stringify(prefs))}catc
 sound.setMuted(prefs.muted);sound.setVolume(prefs)
 let game,view,party,modal='',locked=false,noticeUntil=0,pointUntil=0,finishAt=0,drawPaused=true
 let drag=null,stickId=null,finger=null,grabFailed=false
+// Touches on the open screen: a quick tap that barely moves is a shot.
+const taps=new Map()
 let rushMode=false
 // The solo campaign run: each course gets a fresh map, and clearing one raises
 // the threat tier and carries the loadout to the next.
@@ -395,7 +398,8 @@ function setupControls(){
     if(modal||game.won||party?.inLobby)return
     if(e.pointerType==='touch'){
       e.preventDefault()
-      if(!game.active)play(false)
+      if(game.active)taps.set(e.pointerId,{x:e.clientX,y:e.clientY,at:performance.now()})
+      else play(false)
       if(!finger)finger={x:e.clientX,y:e.clientY,id:e.pointerId}
     }
   })
@@ -422,6 +426,16 @@ function setupControls(){
     from.x=e.clientX;from.y=e.clientY
   })
   const up=e=>{
+    const tap=taps.get(e.pointerId)
+    if(tap){
+      taps.delete(e.pointerId)
+      if(e.type==='pointerup'&&game.active&&!game.won&&!modal&&performance.now()-tap.at<280&&
+        Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<16){
+        const b=canvas.getBoundingClientRect()
+        const ray=new Vector3((tap.x-b.x)/b.width*2-1,1-(tap.y-b.y)/b.height*2,.5).unproject(view.cam)
+        game.tapShot(ray.sub(view.cam.position).normalize())
+      }
+    }
     if(e.pointerId===finger?.id)finger=null
     if(e.pointerId===stickId){
       stickId=null;game.stick.x=game.stick.y=0;$('stick').firstElementChild.style.transform=''

@@ -101,7 +101,7 @@ export class Game {
     this.iceTime=0;this.heart=3;this.ammo=CAPACITY;this.reserve=RESERVE;this.dry=false;this.bash=0;this.rush=0;this.spare=true;this.cool=0
     this.chain=0;this.chainTimer=0;this.squish=0;this.delay=0;this.iFrames=1.3;this.grab=0
     this.aim=this.sprint=this.reload=this.walk=this.tilt=this.hit=this.hurtFlash=this.land=this.shot=0
-    this.shots=[];this.coyote=.12;this.jumpBuffer=0;this.fireBuffer=false
+    this.shots=[];this.coyote=.12;this.jumpBuffer=0;this.fireBuffer=false;this.tap=null
     // Losing a life costs the shield and special weapons. Their pickups return.
     this.weapon=this.shown=this.last=0;this.swap=0;this.shield=0;this.shieldFlash=0;this.rockets=[]
     this.stock={scatter:0,lance:0,rocket:0}
@@ -327,7 +327,22 @@ export class Game {
     shot.dead=true;this.sound.play('hit');this.hit=.135;this.popped=false
     this.view.spray(at.x,at.y,at.z,9,pink,.6)
   }
+  // A tap on a touch screen shoots at the tapped spot. The shot leaves along that
+  // direction while the view stays where it is.
+  tapShot(direction){
+    this.tap={yaw:Math.atan2(-direction.x,-direction.z),pitch:Math.asin(clamp(direction.y,-1,1))}
+    this.fireBuffer=true
+  }
   fire(){
+    const tap=this.tap
+    if(!tap)return this.shoot()
+    const {yaw,pitch}=this
+    this.yaw=tap.yaw;this.pitch=tap.pitch+this.tilt
+    this.shoot()
+    this.yaw=yaw;this.pitch=pitch
+    if(!this.fireBuffer)this.tap=null
+  }
+  shoot(){
     if(this.out||this.cool>0||this.delay||this.won||this.swap>.3)return
     const w=WEAPONS[this.weapon]
     if(!this.weapon){
