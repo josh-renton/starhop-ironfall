@@ -645,6 +645,25 @@ for(const map of [1,2]){
   assert.ok(game.stock.rocket>0||game.stock.lance>0)
   console.log('Passed zombie airdrops: wave grade, parachute fall and crate rewards')
 }
+{
+  // Dying leaves your special weapons in a crate where you fell, up on a block
+  // if that is where you were. The next life can walk back and pick them up.
+  game.load(0,false,'zombies',1,1,{map:1})
+  const c=game.course,block=c.platforms.find(q=>q.cover&&!q.edge)
+  game.active=true;game.lives=3
+  Object.assign(game.stock,{scatter:6,lance:0,rocket:3});game.shield=0
+  game.pos.set(block.x,block.y,block.z);game.iFrames=0;game.heart=1
+  game.hurt(5)
+  const crate=c.items.find(a=>a.cache&&!a.got)
+  assert.ok(crate,'weapons crate dropped')
+  assert.ok(Math.abs(crate.h-crate.floor)<1e-9&&Math.abs(crate.floor-(block.y+1.05))<1e-6,'crate sits on the block')
+  for(let i=0;i<2*hz&&game.delay;i++)frame()
+  assert.deepEqual([game.stock.scatter,game.stock.rocket],[0,0])
+  game.pos.set(crate.dx,block.y,crate.dz);game.vel.set(0,0,0);frame()
+  assert.ok(crate.got,'walking into the crate recovers it')
+  assert.deepEqual([game.stock.scatter,game.stock.lance,game.stock.rocket],[6,0,3])
+  console.log('Passed zombie weapon crates left where a player falls')
+}
 console.log('Passed recurring patrols, ground combat, waves, resupply, pursuit and three-life survival')
 
 await import('./ground.mjs')

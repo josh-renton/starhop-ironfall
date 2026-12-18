@@ -87,7 +87,7 @@ export function rocketModel(){
 // An airdrop crate under a parachute. The emblem panels change colour with
 // what is inside: red cross for health, brass for ammo, cyan for armor and
 // the weapon's own colour for a weapon crate.
-const CRATE_TINT={health:0xd8262e,ammo:0xd9a227,armor:0x3fd8e0}
+const CRATE_TINT={health:0xd8262e,ammo:0xd9a227,armor:0x3fd8e0,cache:0xff7a1a}
 export function airdrop(){
   const box=piece('airdrop-crate',p=>{
     p.box(0x5b4a32,0,0,0,.95,.8,.95,.04)

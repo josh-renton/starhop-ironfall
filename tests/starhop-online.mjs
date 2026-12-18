@@ -534,7 +534,14 @@ const blocked=await a.room(r=>r.gates[0].pads===3)
     assert.deepEqual([hit.hp,hit.generation],[0,generation])
   }
   assert.equal((await frame(f=>f.swarm.kills===1)).swarm.active.some(s=>s[1]===generation),false)
-  for(const c of [b,a])for(let lives=3;lives>0;lives--){
+  // A fallen player's weapons stay behind, capped at what each weapon holds.
+  const fallen=racer(await frame(()=>true),a.id).pos
+  a.send('lost',{round,lives:3,stock:{scatter:5,lance:99,rocket:2}})
+  // The room update goes out before the next frame carries the crate.
+  await a.room(r=>r.players.find(p=>p.id===a.id).lives===2)
+  const left=(await frame(f=>f.swarm.drops?.some(d=>d[1]===7))).swarm.drops.find(d=>d[1]===7)
+  assert.deepEqual([left[2],left[3],left[4]],[5+12*100+2*10000,Math.round(fallen[0]*100),Math.round(fallen[2]*100)])
+  for(const c of [b,a])for(let lives=c===a?2:3;lives>0;lives--){
     c.send('lost',{round,lives})
     const r=await a.room(r=>r.players.find(p=>p.id===c.id).lives===lives-1)
     if(lives>1)await frame(f=>f.now>r.players.find(p=>p.id===c.id).ready)

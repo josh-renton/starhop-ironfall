@@ -7,7 +7,7 @@ import {SHIELD,RESPAWN,WEAPONS} from '../arsenal.js'
 import {platforms} from '../obstacles.js'
 import {reinforce,creaturePose} from '../creatures.js'
 import {blocked} from '../solids.js'
-import {arenas,advance,deployment,swarmFrame} from '../survival.js'
+import {arenas,advance,deployment,swarmFrame,cache} from '../survival.js'
 import {strike,bossPose} from '../duel.js'
 import {generate,courses,newSeed} from '../levels.js'
 
@@ -170,7 +170,14 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
     if(phase!=='racing'||m.round!==round||p.finish!==null||now<start||!p.lives||p.ready>now)return
     const state=p.state,battle=mode==='battle',coop=mode==='coop'
     if(m.type==='lost'){
-      if(m.lives===p.lives&&(!battle||m.fall))lose(p,now)
+      if(m.lives!==p.lives||(battle&&!m.fall))return
+      // Zombies: a fallen player's weapons stay where the host last saw them,
+      // capped at what each weapon can hold.
+      if(world.horde&&m.stock&&typeof m.stock==='object'){
+        const stock=Object.fromEntries(WEAPONS.slice(1).map(w=>[w.id,Math.max(0,Math.min(w.max,Math.floor(Number(m.stock[w.id])||0)))]))
+        cache(world,vector(state.pos),stock)
+      }
+      lose(p,now)
       return
     }
     if(m.type==='move'){

@@ -1,6 +1,6 @@
 import {Vector3,Ray,Sphere,Euler,MathUtils} from 'three'
 import {solidHit,blocked} from './solids.js'
-import {advance,deployment,CRATES,GRADES,LANDED} from './survival.js'
+import {advance,deployment,cache,unpackStock,CRATES,GRADES} from './survival.js'
 import {creaturePose,creatureAttack,reinforce} from './creatures.js'
 import {HORROR} from './sound.js'
 import {LIVES,spawnPoint} from './rules.js'
@@ -167,11 +167,25 @@ export class Game {
       this.rounds(a.amount)
       this.view.spray(a.dx,1.2,a.dz,16,[0xffc040,0x8a6a33],.6);this.sound.play('reload')
       this.event('notice','Ammo crate  ·  +'+a.amount+' rounds',1.5)
+    }else if(kind==='cache'){
+      // Picking your fallen weapons back up, ammo and all.
+      const found=unpackStock(a.amount),names=[]
+      for(const [type,n] of Object.entries(found)){
+        if(!n)continue
+        const i=weaponIndex[type],w=WEAPONS[i]
+        this.stock[type]=Math.min(w.max,this.stock[type]+n);names.push(w.short+' '+n)
+      }
+      const best=['rocket','lance','scatter'].find(t=>found[t])
+      if(best&&!this.weapon)this.select(weaponIndex[best])
+      this.view.spray(a.dx,a.h,a.dz,16,[0xff7a1a,0xffffff],.6);this.sound.play('powerup')
+      this.event('notice','Weapons recovered  ·  '+names.join('  ·  '),1.8)
     }else if(kind)this.collect({...a,type:kind==='armor'?'shield':kind,h:1.2})
   }
   die(fall,confirmed=false){
     if(this.delay||this.won||this.out)return
     if(!confirmed&&this.net)this.net.lost(fall)
+    // Zombies: your special weapons stay where you fell. Online the host places the crate.
+    else if(this.zombies&&!this.net&&cache(this.course,this.pos,this.stock))this.event('notice','Your weapons are where you fell',1.6)
     this.heart=0;this.lives=Math.max(0,this.lives-1)
     this.falls++;this.sound.play(fall?'fall':'hurt')
     this.hurtFlash=1;this.release()
@@ -527,8 +541,8 @@ export class Game {
     for(const a of c.items){
       if(!a.drop||a.got)continue
       if(this.net&&a.th!=null)a.h+=(a.th-a.h)*(1-Math.exp(-10*dt))
-      if(a.h<=LANDED+.01&&!a.landed){a.landed=true;this.view.spray(a.dx,.2,a.dz,14,[0x6b5a3c,0x8a7a5a,0x4a4030],.5)}
-      if(a.h>LANDED+.5)a.landed=false
+      if(a.h<=a.floor+.01&&!a.landed){a.landed=true;if(a.kind!==7)this.view.spray(a.dx,a.floor-.85,a.dz,14,[0x6b5a3c,0x8a7a5a,0x4a4030],.5)}
+      if(a.h>a.floor+.5)a.landed=false
     }
     for(const f of c.foes){
       if(f.dead)continue

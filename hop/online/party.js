@@ -39,7 +39,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
   const runners=[],labelPoint=new Vector3()
   const app={inLobby:false,racing:false,tick,finish,leave,exit:()=>close(),returnToLobby,pauseMenu,open,
     get opened(){return opened},
-    lost:fall=>send('lost',{fall,lives:g.lives}),
+    lost:fall=>send('lost',{fall,lives:g.lives,stock:g.zombies?{...g.stock}:undefined}),
     shieldTurn:()=>g.coop&&room.turn===me&&room.players.length>1,
     alone:()=>room.players.length===1,
     damage:(foe,stomp,orb,power=1)=>send('damage',{i:g.course.foes.indexOf(foe),generation:foe.generation,stomp,orb,power}),

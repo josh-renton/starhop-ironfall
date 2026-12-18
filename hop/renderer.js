@@ -9,7 +9,7 @@ import {initHazards,lockModel} from './hazard-art.js'
 import {bossModel} from './boss-models.js'
 import {createViewmodel} from './viewmodel.js'
 import {pickup,rocketModel,airdrop} from './pickup-art.js'
-import {CRATES,LANDED} from './survival.js'
+import {CRATES} from './survival.js'
 
 const dummy=new T.Object3D(),forward=new T.Vector3(0,0,1),up=new T.Vector3(0,1,0),span=new T.Vector3()
 function shadowTex(){
@@ -181,7 +181,7 @@ export class Screen {
       if(!m.visible)return
       if(a.drop){
         // Swinging under the canopy on the way down, then sitting still with a blinking beacon.
-        const air=a.h>LANDED+.02,u=m.userData
+        const air=a.h>a.floor+.02,u=m.userData
         if(u.shown!==a.kind){u.kind(CRATES[a.kind]);u.shown=a.kind}
         m.position.set(p.x+a.dx,p.y+a.h-.62,p.z+a.dz)
         m.rotation.set(air?.12*Math.sin(time*1.7+i):0,air?time*.4:m.rotation.y,air?.1*Math.cos(time*1.3+i):0)

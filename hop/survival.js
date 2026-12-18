@@ -34,7 +34,8 @@ export function field(map,players,zombies){
     }
   }
   if(map===2)for(const a of items)if(a.type==='lance')a.dx*=1.5
-  if(zombies)for(let i=0;i<DROP_SLOTS;i++)items.push({p:base,dx:0,dz:0,h:LANDED,type:'drop',drop:true,got:true,back:0,kind:0,amount:0,serial:0})
+  if(zombies)for(let i=0;i<DROP_SLOTS+CACHE_SLOTS;i++)items.push({p:base,dx:0,dz:0,h:LANDED,floor:LANDED,type:'drop',drop:true,
+    cache:i>=DROP_SLOTS,got:true,back:0,kind:0,amount:0,serial:0})
   const c={map,flat:true,battle:!zombies,platforms,items,checkpoint:base,foes:[],blocks:[],gates:[],
     goal:{x:0,y:0,z:-30},boss:{hp:0,max:1,dead:true,distance:Infinity,mask:0,stage:1}}
   if(!zombies)return c
@@ -55,9 +56,25 @@ const quota=h=>5+3*h.wave+4*(h.players-1)
 // Airdrops, Worms style. Not every wave earns one: a fast, clean clear makes a
 // drop likely and fills it with better crates. Crates parachute in and wait
 // on the ground until someone runs out to grab them.
-export const DROP_SLOTS=3,LANDED=1.05
+export const DROP_SLOTS=3,CACHE_SLOTS=4,LANDED=1.05
 const DROP_HEIGHT=24,FALL_SPEED=4.2
-export const CRATES=['','health','ammo','armor','scatter','lance','rocket']
+export const CRATES=['','health','ammo','armor','scatter','lance','rocket','cache']
+// A fallen player's weapons are packed into one number: shotgun, lance, rocket.
+export const SPECIALS=['scatter','lance','rocket']
+export const packStock=stock=>SPECIALS.reduce((n,w,i)=>n+Math.max(0,Math.min(99,stock?.[w]|0))*100**i,0)
+export const unpackStock=n=>Object.fromEntries(SPECIALS.map((w,i)=>[w,Math.floor(n/100**i)%100]))
+// Where you fall, your special weapons stay behind in a crate for your next life
+// (or for a teammate). It sits on whatever surface was under you.
+export function cache(c,pos,stock){
+  const amount=packStock(stock)
+  if(!amount||!c.horde)return null
+  const slots=c.items.filter(a=>a.cache)
+  const a=slots.find(a=>a.got)??slots.sort((x,y)=>x.serial-y.serial)[0]
+  const x=Math.max(-23,Math.min(23,pos.x)),z=Math.max(-28,Math.min(28,pos.z))
+  const floor=terrain(c).floor(x,z,Math.max(0,pos.y??0)+.1)+LANDED
+  Object.assign(a,{dx:x,dz:z,h:floor,floor,kind:CRATES.indexOf('cache'),amount,got:false,back:0,pending:0,serial:++c.horde.drops})
+  return a
+}
 export const GRADES=['','Bronze','Silver','Gold']
 // How well a wave went: quicker than par and nobody reached is a gold.
 export function grade(h,quota){
@@ -80,7 +97,7 @@ function airdrop(c,team,g,roll=Math.random){
   const placed=[]
   for(const [kind,amount] of crates){
     // Reuse an empty slot, or replace the oldest crate nobody collected.
-    const a=slots.find(a=>a.got&&!placed.includes(a))??slots.filter(a=>!placed.includes(a)).sort((x,y)=>x.serial-y.serial)[0]
+    const a=slots.find(a=>!a.cache&&a.got&&!placed.includes(a))??slots.filter(a=>!a.cache&&!placed.includes(a)).sort((x,y)=>x.serial-y.serial)[0]
     let spot=null
     for(let tries=0;tries<60&&!spot;tries++){
       const s={x:(roll()*2-1)*20,z:(roll()*2-1)*25}
@@ -91,14 +108,14 @@ function airdrop(c,team,g,roll=Math.random){
       spot=s
     }
     spot??={x:mid.x>0?-8:8,z:0}
-    Object.assign(a,{dx:spot.x,dz:spot.z,h:DROP_HEIGHT+placed.length*3,kind,amount,got:false,back:0,pending:0,serial:++h.drops})
+    Object.assign(a,{dx:spot.x,dz:spot.z,h:DROP_HEIGHT+placed.length*3,floor:LANDED,kind,amount,got:false,back:0,pending:0,serial:++h.drops})
     placed.push(a)
   }
   return placed.length
 }
 // Crates drift down under their parachutes.
 function descend(c,dt){
-  for(const a of c.items)if(a.drop&&!a.got&&a.h>LANDED)a.h=Math.max(LANDED,a.h-FALL_SPEED*dt)
+  for(const a of c.items)if(a.drop&&!a.got&&a.h>a.floor)a.h=Math.max(a.floor,a.h-FALL_SPEED*dt)
 }
 // Shortest paths between expanded corners are computed only once per layout.
 // At runtime a zombie can walk straight towards its target or turn at a corner.
@@ -295,7 +312,7 @@ export function advance(c,dt,team){
 export function swarmFrame(c){
   const {wave,kills,left,wait,rest,grade,dropped}=c.horde
   const drops=[]
-  c.items.forEach((a,i)=>{if(a.drop&&!a.got)drops.push([i,a.kind,a.amount,Math.round(a.dx*100),Math.round(a.dz*100),Math.round(a.h*100),a.serial])})
+  c.items.forEach((a,i)=>{if(a.drop&&!a.got)drops.push([i,a.kind,a.amount,Math.round(a.dx*100),Math.round(a.dz*100),Math.round(a.h*100),a.serial,Math.round(a.floor*100)])})
   const active=[]
   c.foes.forEach((f,i)=>{
     if(f.hp)active.push([i,f.generation,Math.round(f.x*100),Math.round(f.z*100),Math.round(f.yaw*100)||0,f.hp,Math.round((f.y||0)*100),f.climb?1:0])
@@ -306,14 +323,14 @@ export function syncSwarm(c,frame){
   const {wave,kills,left,rest,active,grade=0,dropped=0,drops=[]}=frame
   Object.assign(c.horde,{wave,kills,left,rest,wait:rest,grade,dropped})
   const live=new Set()
-  for(const [i,kind,amount,x,z,h,serial] of drops){
+  for(const [i,kind,amount,x,z,h,serial,floor=LANDED*100] of drops){
     const a=c.items[i]
     if(!a?.drop)continue
     live.add(a)
     // A crate this player just claimed stays hidden until the host agrees.
     if(a.got&&a.serial===serial)continue
     if(a.serial!==serial)Object.assign(a,{h:h/100,pending:0})
-    Object.assign(a,{got:false,kind,amount,dx:x/100,dz:z/100,th:h/100,serial})
+    Object.assign(a,{got:false,kind,amount,dx:x/100,dz:z/100,th:h/100,floor:floor/100,serial})
   }
   for(const a of c.items)if(a.drop&&!live.has(a)&&!a.pending)a.got=true
   for(const f of c.foes){f.dead=true;f.hp=0}
