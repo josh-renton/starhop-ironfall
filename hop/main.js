@@ -3,7 +3,7 @@ import {createParty} from './online/party.js'
 import {Vector3} from 'three'
 import {Screen} from './renderer.js'
 import {Game,CAPACITY} from './game.js'
-import {arenas,deployment} from './survival.js'
+import {arenas,deployment,bossWave,BOSS} from './survival.js'
 import {blocked} from './solids.js'
 import {spawnPoint} from './rules.js'
 import {courses,platformCount,courseNumber,newSeed} from './levels.js'
@@ -26,6 +26,8 @@ let drag=null,stickId=null,finger=null,grabFailed=false
 // Touches on the open screen: a quick tap that barely moves is a shot.
 const taps=new Map()
 let rushMode=false
+// Zombies records: the best wave reached on each map, solo and as a team.
+let oldBest=0,beaten=false
 // The solo campaign run: each course gets a fresh map, and clearing one raises
 // the threat tier and carries the loadout to the next.
 let run={seed:0,tier:0,carry:null}
@@ -77,6 +79,7 @@ function load(index,autostart=false,bossOnly=false,mode='solo',players=1,side=1,
   if(mode==='solo')run=next??(bossOnly?{seed:0,tier:0,carry:null}:{seed:newSeed(),tier:0,carry:null})
   else run=next??{seed:0,tier:0,carry:null}
   release();game.load(index,bossOnly,mode,players,side,run);noticeUntil=pointUntil=finishAt=0
+  oldBest=game.zombies?records(!!party?.racing)[game.course.map]||0:0;beaten=false
   label('location',game.course.map?arenas[game.course.map].name:game.battle?'The Crucible':bossOnly?'Boss Rush':courses[index].name)
   label('level',game.zombies?'WAVE 1':game.battle?'FFA':courseNumber(index)+(game.tier?'  ·  THREAT '+(game.tier+1):''))
   $('hud').classList.toggle('battle',game.battle)
@@ -110,10 +113,25 @@ function closeMenu(){
   modal='';$('overlay').hidden=true;$('hud').hidden=false;document.activeElement?.blur()
   sound.setPaused(false)
 }
+function records(team){
+  const key=team?'teamWaves':'waves'
+  return prefs[key]??={}
+}
+// Save a new best wave the moment it is reached, and say so once per run.
+function record(g){
+  if(!g.zombies||!g.net&&!g.active)return
+  const best=records(!!g.net),map=g.course.map,wave=g.course.horde.wave
+  if(wave<=(best[map]||0))return
+  best[map]=wave;save()
+  if(oldBest&&!beaten){
+    beaten=true
+    feedback('notice','Wave '+wave+(bossWave(wave)?'  ·  Boss wave':'')+'  ·  New record!',2.4)
+  }
+}
 function pickSurvival(){
   show('zombies',`<small>Survival &nbsp; / &nbsp; Solo</small>
     <h1 id="heading">Zombies</h1>
-    <p>Survive endless waves on foot. Three lives. Each kill returns three rifle rounds. Regain your health between waves.</p>
+    <p>Survive endless waves on foot. Three lives. Each kill returns three rifle rounds. Health, weapons and ammo come in airdrops for clean, fast waves. Every fifth wave brings a boss.</p>
     <div class="sectors">${arenas.slice(1).map((a,i)=>`<button data-act="survive" data-map="${i+1}">
       <small>0${i+1} · Best wave ${prefs.waves?.[i+1]||'—'}</small>
       <strong>${a.name}</strong><span>${a.detail}</span></button>`).join('')}</div>
@@ -123,10 +141,11 @@ function pickSurvival(){
 function gameOver(){
   if(game.zombies){
     const map=game.course.map
-    prefs.waves??={};prefs.waves[map]=Math.max(prefs.waves[map]||0,game.wave);save()
+    const best=records(false);best[map]=Math.max(best[map]||0,game.wave);save()
     show('over',`<small>${arenas[map].name} · ${clock(game.elapsed)}</small>
       <h1 id="heading">Overrun</h1>
-      <div class="result"><div>${game.wave}<small>Wave</small></div><div>${game.pops}<small>Kills</small></div><div>${prefs.waves[map]}<small>Best wave</small></div></div>
+      <div class="result"><div>${game.wave}<small>Wave</small></div><div>${game.course.horde.kills}<small>Kills</small></div><div>${best[map]}<small>Best wave</small></div></div>
+      ${beaten?'<p>New record on '+arenas[map].name+'!</p>':''}
       <button class="gold" data-act="restart">Try again</button>
       <div class="row"><button class="secondary" data-act="zombies">Change map</button><button class="secondary" data-act="menu">Main menu</button></div>`)
     return
@@ -313,7 +332,8 @@ function hud(g){
   label('coins',num(g.coins));label('gems',String(g.gems));label('timer',clock(g.elapsed))
   if(g.zombies){
     const h=course.horde
-    label('level','WAVE '+h.wave)
+    record(g)
+    label('level','WAVE '+h.wave+(h.wave>oldBest&&oldBest?'  ·  NEW BEST':oldBest?'  ·  BEST '+oldBest:''))
     const left=h.left+course.foes.filter(f=>!f.dead).length
     label('location',h.rest?'Next wave in '+Math.ceil(h.wait)+'s':left+' left · '+h.kills+' kills')
     label('score',arenas[course.map].name)
@@ -330,11 +350,27 @@ function hud(g){
   $('ammo').classList.toggle('charged',g.rush>0)
   $('touchAim').classList.toggle('selected',!!g.down.aim)
   $('damage').style.opacity=g.hurtFlash
+  // Point each arrow at its attacker, relative to where you are facing now.
+  const arrows=$('threats').children
+  for(let i=0;i<arrows.length;i++){
+    const t=g.threats?.[i],el=arrows[i]
+    if(!t||g.out){if(el.style.opacity!=='0')el.style.opacity='0';continue}
+    const sx=t.x-g.pos.x,sz=t.z-g.pos.z
+    const ahead=-sx*Math.sin(g.yaw)-sz*Math.cos(g.yaw),right=sx*Math.cos(g.yaw)-sz*Math.sin(g.yaw)
+    el.style.setProperty('--a',Math.atan2(right,ahead).toFixed(3)+'rad')
+    el.style.opacity=Math.min(1,t.t*1.6).toFixed(2)
+  }
   $('hit').style.opacity=Math.min(1,g.hit*13);$('hit').classList.toggle('popped',!!g.popped)
   $('reticle').style.transform='scale('+(1+shot*.33-aim*.29+g.sprint*.14)+')'
   $('reticle').hidden=$('ammo').hidden=$('arsenal').hidden=won
-  $('boss').hidden=boss.dead||boss.distance>24
-  if(!$('boss').hidden){
+  // The Abomination in Zombies uses the same boss bar.
+  const brute=g.zombies&&course.foes.find(f=>f.type===BOSS&&!f.dead)
+  $('boss').hidden=brute?false:boss.dead||boss.distance>24
+  if(brute){
+    label('bossName','Abomination');$('life').style.width=100*brute.hp/(brute.max||1)+'%'
+    $('boss').classList.remove('shielded')
+    label('bossHint',brute.charge>0?'Jump!':'Jump its ground slam')
+  }else if(!$('boss').hidden){
     label('bossName',boss.spec.name+'  ·  Phase '+boss.stage)
     $('life').style.width=100*boss.hp/boss.max+'%'
     $('boss').classList.toggle('shielded',!!boss.mask)
@@ -396,6 +432,7 @@ function setupControls(){
   })
   canvas.addEventListener('pointerdown',e=>{
     if(modal||game.won||party?.inLobby)return
+    if(party?.watching){e.preventDefault();party.nextWatch();return}
     if(e.pointerType==='touch'){
       e.preventDefault()
       if(game.active)taps.set(e.pointerId,{x:e.clientX,y:e.clientY,at:performance.now()})
@@ -408,6 +445,7 @@ function setupControls(){
   canvas.addEventListener('mousedown',e=>{
     if(modal||game.won||party?.inLobby||e.sourceCapabilities?.firesTouchEvents)return
     e.preventDefault()
+    if(party?.watching)return
     if(!game.active){play();return}
     if(!locked){
       grab()
@@ -488,6 +526,9 @@ function setupControls(){
     }
     if(modal||game.won)return
     if(k==='KeyM'){mute();feedback('notice',prefs.muted?'Sound off':'Sound on',1.2);return}
+    if(party?.watching&&['Space','Enter','ArrowRight','KeyD','ArrowLeft','KeyA'].includes(k)){
+      e.preventDefault();party.nextWatch(k==='ArrowLeft'||k==='KeyA'?-1:1);return
+    }
     if(!bound.has(k))return
     e.preventDefault()
     if(!game.active)play(k==='Enter')
@@ -515,7 +556,7 @@ function start(){
   load(prefs.last||0)
   party=createParty({
     game,view,sound,load,play,release,unlockMouse,closeMenu,feedback,mobile,
-    paused:()=>!!modal,locked:()=>locked,
+    paused:()=>!!modal,locked:()=>locked,teamBest:map=>records(true)[map]||0,
     toSolo:()=>{load(prefs.last||0);$('hud').hidden=false;sound.setPaused(true)}
   })
   // An invite link or a refreshed game in progress goes straight to the room.

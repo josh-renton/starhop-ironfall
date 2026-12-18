@@ -609,7 +609,7 @@ for(const map of [1,2]){
   for(let i=0;i<65*hz&&!game.out;i++)frame()
   assert.ok(game.out&&game.lives===0,'zombies must find an idle player and end the run')
   assert.ok(c.foes.some(f=>f.type===2&&f.hp))
-  assert.equal(c.foes.length,24)
+  assert.equal(c.foes.length,33)
 }
 {
   // A fast, untouched clear earns a gold airdrop: three crates that parachute
@@ -663,6 +663,75 @@ for(const map of [1,2]){
   assert.ok(crate.got,'walking into the crate recovers it')
   assert.deepEqual([game.stock.scatter,game.stock.lance,game.stock.rocket],[6,0,3])
   console.log('Passed zombie weapon crates left where a player falls')
+}
+{
+  // The new dead and the boss. Each test sets up one zombie in the open near
+  // a player who stands still, with nothing else spawning.
+  const setup=()=>{
+    game.load(0,false,'zombies',1,1,{map:1});game.active=true
+    const c=game.course,h=c.horde
+    h.left=0;h.wait=1e9;h.rest=false
+    Object.assign(game,{heart:3,shield:0,iFrames:0,lives:3})
+    game.pos.set(1,0,16);game.vel.set(0,0,0);game.yaw=0
+    return c
+  }
+  const place=(c,type,x,z,hp)=>{
+    const f=c.foes.find(f=>f.type===type&&!f.hp)
+    Object.assign(f,{x,z,y:0,vy:0,hp:hp??f.r,max:hp??2,dead:false,generation:++c.horde.serial,climb:0,wall:null,
+      routeTime:0,flash:0,charge:0,fuse:0,slam:0,rest:0,spit:.5,yaw:0})
+    return f
+  }
+  // A spitter keeps its distance and lobs acid that costs a heart. An arrow
+  // points back to it.
+  let c=setup()
+  const spitter=place(c,3,1,7,3)
+  for(let i=0;i<3*hz&&game.heart===3;i++)frame()
+  assert.equal(game.heart,2,'acid should cost a heart')
+  assert.ok(Math.hypot(spitter.x-1,spitter.z-16)>5,'a spitter stays at range')
+  const t=game.threats.at(-1)
+  assert.ok(t&&Math.abs(t.x-spitter.x)<1.5&&t.z<12,'the arrow points back at the spitter')
+  // An exploder that reaches you swells, then bursts: two hearts up close,
+  // and it tears apart the walker standing next to it.
+  c=setup()
+  const bomb=place(c,4,1,14.6,2),walker=place(c,0,2.6,13.4,2)
+  for(let i=0;i<2*hz&&!bomb.dead;i++)frame()
+  assert.ok(bomb.dead&&c.horde.blasts.length,'the exploder bursts')
+  assert.ok(walker.dead,'the blast kills the walker beside it')
+  for(let i=0;i<hz*.2;i++)frame()
+  assert.equal(game.heart,1,'a close burst costs two hearts')
+  // Shooting an exploder sets it off too, catching the horde around it.
+  c=setup()
+  const far=place(c,4,1,4,2),near=place(c,1,2,3,2)
+  game.damage(far,false,null,-1,5)
+  assert.ok(far.dead&&near.dead,'a shot exploder takes its neighbours with it')
+  for(let i=0;i<hz*.2;i++)frame()
+  assert.equal(game.heart,3,'a distant burst does not reach you')
+  // Every fifth wave brings an Abomination with half the escort. Beating it
+  // always calls in a gold airdrop.
+  c=setup()
+  const h=c.horde
+  Object.assign(h,{wave:4,left:0,wait:0,rest:false})
+  game.iFrames=1e9
+  for(let i=0;i<12*hz&&!c.foes.some(f=>f.type===5&&f.hp);i++){
+    frame();if(h.left)h.wait=0
+    for(const f of c.foes)if(f.hp&&f.type!==5&&Math.hypot(f.x-1,f.z-16)<30)game.damage(f,false,null,-1,5)
+  }
+  const boss=c.foes.find(f=>f.type===5&&f.hp)
+  assert.equal(h.wave,5)
+  assert.ok(boss&&boss.hp===40,'the boss arrives with forty health')
+  assert.equal(h.left+c.foes.filter(f=>f.hp).length<=10,true,'a boss wave has half the escort')
+  assert.ok(cues.includes('roar'))
+  // Its slam hits anyone on the ground beside it.
+  game.iFrames=0;game.heart=3;game.pos.set(boss.x+3,0,boss.z);game.vel.set(0,0,0);boss.rest=0
+  for(let i=0;i<2*hz&&game.heart===3;i++){game.pos.set(boss.x+3,0,boss.z);frame()}
+  assert.equal(game.heart,1,'the ground slam costs two hearts')
+  game.iFrames=1e9
+  for(let i=0;i<30*hz&&!h.rest;i++){
+    frame();if(h.left)h.wait=0
+    for(const f of c.foes)if(f.hp)game.damage(f,false,null,-1,5)
+  }
+  assert.ok(h.rest&&h.grade===3&&h.dropped===3,'beating the boss earns a gold airdrop')
+  console.log('Passed spitters, exploders, boss waves and hit direction arrows')
 }
 console.log('Passed recurring patrols, ground combat, waves, resupply, pursuit and three-life survival')
 

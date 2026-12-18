@@ -3,9 +3,10 @@
 // renderer sees (hit flashes and deaths), so it works the same for every
 // player's shots in solo and online play.
 import * as T from 'three'
-import {zombie} from './mode-art.js'
+import {zombie,ZOMBIE_SCALE} from './mode-art.js'
 
 export const BLOOD=[0x5a0303,0x7a0808,0x9e0f0f,0x3d0202,0xb3161a]
+const BILE=[0x6b7a1a,0x9cff3a,0x4a3a12,0xff9a1a,0x5a0303]
 const SPLATS=72,BODIES=12
 const ease=t=>t*t*(3-2*t)
 
@@ -20,8 +21,9 @@ export function createGore(scene,view){
     m.rotation.x=-Math.PI/2;m.visible=false;m.renderOrder=1
     scene.add(m);splats.push(m)
   }
-  function splat(x,y,z,size,grow=0){
+  function splat(x,y,z,size,grow=0,color=null){
     const m=splats[nextSplat++%SPLATS]
+    m.material.color.setHex(color??BLOOD[nextSplat%2])
     m.position.set(x,y+.015+Math.random()*.01,z)
     m.rotation.z=Math.random()*Math.PI*2
     const stretch=.65+Math.random()*.7
@@ -31,20 +33,20 @@ export function createGore(scene,view){
     return m
   }
   // Blood leaving a wound: most of it sprays away from the shooter.
-  function burst(x,y,z,dx,dz,count,power){
+  function burst(x,y,z,dx,dz,count,power,palette=BLOOD){
     const bits=view.bits
     for(let i=0;i<count;i++){
       const a=Math.random()*Math.PI*2,spread=(.6+Math.random()*2.2)*power
       const push=(1.5+Math.random()*4.5)*power
       bits.push({x,y,z,vx:dx*push+Math.sin(a)*spread,vy:(.4+Math.random()*3.6)*power,vz:dz*push+Math.cos(a)*spread,
-        life:.3+Math.random()*.55,spin:a,h:.07+Math.random()*.12*power,col:new T.Color(BLOOD[i%BLOOD.length])})
+        life:.3+Math.random()*.55,spin:a,h:.07+Math.random()*.12*power,col:new T.Color(palette[i%palette.length])})
     }
     if(bits.length>360)bits.splice(0,bits.length-360)
   }
-  const bodies=[],spare=[[],[],[]]
+  const bodies=[],spare={}
   function body(f,dx,dz){
     if(bodies.length>=BODIES)retire(bodies[0])
-    const mesh=spare[f.type].pop()??zombie(f.type)
+    const mesh=spare[f.type]?.pop()??zombie(f.type)
     mesh.visible=true;scene.add(mesh)
     // Dead eyes go dark: the glowing eye piece is the second child of the toy.
     if(mesh.children[1])mesh.children[1].visible=false
@@ -59,12 +61,13 @@ export function createGore(scene,view){
     // Fall away from the shot, backwards or forwards depending on the facing.
     const facing=Math.sin(f.yaw||0)*dx+Math.cos(f.yaw||0)*dz
     bodies.push({mesh,type:f.type,age:0,x:f.x,y:f.y||0,z:f.z,dx,dz,tip:facing>0?1:-1,
-      pool:null,scale:[1,.9,1.25][f.type]})
+      pool:null,scale:ZOMBIE_SCALE[f.type]})
   }
   function retire(b){
     b.mesh.visible=false;scene.remove(b.mesh)
     if(b.mesh.children[1])b.mesh.children[1].visible=true
-    spare[b.type].push(b.mesh)
+    b.mesh.scale.setScalar(ZOMBIE_SCALE[b.type])
+    ;(spare[b.type]??=[]).push(b.mesh)
     bodies.splice(bodies.indexOf(b),1)
   }
   // Per-zombie state the renderer cannot keep on the shared foe objects.
@@ -76,10 +79,18 @@ export function createGore(scene,view){
       const alive=!f.dead&&f.hp>0
       let dx=f.x-shooter.x,dz=f.z-shooter.z
       const n=Math.hypot(dx,dz)||1;dx/=n;dz/=n
-      const chest=(f.y||0)+1.25*[1,.9,1.25][f.type]
-      if(s.alive&&(!alive||f.generation!==s.generation)){
+      const chest=(f.y||0)+1.25*ZOMBIE_SCALE[f.type]
+      if(s.alive&&(!alive||f.generation!==s.generation)&&f.type===4){
+        // An exploder leaves nothing to fall over: just a wide spray of blood and bile.
+        burst(s.x,chest,s.z,0,0,60,1.5,BILE)
+        burst(s.x,chest,s.z,0,0,30,1.2)
+        for(let i=0;i<5;i++){
+          const a=Math.random()*Math.PI*2,r=.6+Math.random()*2.2
+          splat(s.x+Math.sin(a)*r,s.y,s.z+Math.cos(a)*r,.3+Math.random()*.45,0,i%2?0x3a4a0a:null)
+        }
+      }else if(s.alive&&(!alive||f.generation!==s.generation)){
         // Killed: a heavy spray, a body that drops, and a spreading pool.
-        burst(s.x,chest,s.z,dx,dz,f.type===2?46:34,1.15)
+        burst(s.x,chest,s.z,dx,dz,f.type===5?110:f.type===2?46:34,f.type===5?1.7:1.15)
         burst(s.x,chest+.35,s.z,dx,dz,10,.7)
         splat(s.x+dx*1.1,s.y,s.z+dz*1.1,.55+Math.random()*.3)
         body({...f,x:s.x,y:s.y,z:s.z,yaw:s.yaw,type:f.type},dx,dz)

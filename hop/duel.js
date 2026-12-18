@@ -145,14 +145,14 @@ export function stepZones(g,dt){
     const d=Math.hypot(g.pos.x-a.x,g.pos.z-a.z)
     if(a.type==='wave'){
       a.radius=.15+a.age*a.speed
-      if(Math.abs(d-a.radius)<.5&&g.pos.y>=a.y-1.6&&g.pos.y<a.y+.86)g.hurt()
+      if(Math.abs(d-a.radius)<.5&&g.pos.y>=a.y-1.6&&g.pos.y<a.y+.86)g.hurt(1,undefined,undefined,a)
     }else{
       if(!a.popped){
         a.popped=true
         g.view.spray(a.x,a.y+.6,a.z,18,a.boss==='frost'?[0xb5fcff,0x24aaff]:[0xff7a08,0xff2a48])
         g.sound.play('pop')
       }
-      if(d<a.radius+.12&&g.pos.y<a.y+3.32&&g.pos.y>a.y-1.95)g.hurt()
+      if(d<a.radius+.12&&g.pos.y<a.y+3.32&&g.pos.y>a.y-1.95)g.hurt(1,undefined,undefined,g.boss)
     }
   }
   if(g.zones.length)g.zones=g.zones.filter(a=>a.age<(a.limit??(a.type==='wave'?3.18:.26)))

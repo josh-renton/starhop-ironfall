@@ -1,3 +1,4 @@
+import {blocked} from './solids.js'
 // Arena numbers are shared with the lobby. Zero stays the original Crucible.
 export const arenas=[
   {name:'The Crucible',theme:7,detail:'Spring islands'},
@@ -39,19 +40,67 @@ export function field(map,players,zombies){
   const c={map,flat:true,battle:!zombies,platforms,items,checkpoint:base,foes:[],blocks:[],gates:[],
     goal:{x:0,y:0,z:-30},boss:{hp:0,max:1,dead:true,distance:Infinity,mask:0,stage:1}}
   if(!zombies)return c
-  c.horde={wave:1,kills:0,left:0,wait:0,players,serial:0,clock:0,touches:0,since:0,grade:0,dropped:0,drops:0}
+  c.horde={wave:1,kills:0,left:0,wait:0,players,serial:0,clock:0,touches:0,since:0,grade:0,dropped:0,drops:0,
+    boss:0,time:0,shots:0,spits:[],blasts:[]}
   c.horde.left=quota(c.horde)
-  // A fixed pool bounds both rendering cost and frame size, even late in a run.
-  for(let i=0;i<24;i++){
-    const type=i%6===5?2:i%3===2?1:0
+  // A fixed pool bounds both rendering cost and frame size, even late in a run:
+  // the common dead, a few spitters and exploders, and one boss.
+  const pool=[...Array.from({length:24},(_,i)=>i%6===5?2:i%3===2?1:0),3,3,3,3,4,4,4,4,5]
+  for(const [i,type] of pool.entries()){
+    const z=ZOMBIES[type]
     c.foes.push({kind:'zombie',type,p:base,x:0,y:0,z:0,phase:i*1.73,hp:0,dead:true,
-      name:['Walker','Runner','Brute'][type],tip:['Keep moving','Fast pursuit','Heavy armor'][type],
-      r:[.93,.82,1.15][type],generation:0,flash:0})
+      name:z.name,tip:z.tip,r:z.r,generation:0,flash:0,charge:0})
   }
   return c
 }
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
-const quota=h=>5+3*h.wave+4*(h.players-1)
+// The horde. Every fifth wave is led by an Abomination, with half the usual escort.
+export const ZOMBIES=[
+  {name:'Walker',tip:'Keep moving',r:.93,hp:2,speed:2.85,climb:2.6,bite:2},
+  {name:'Runner',tip:'Fast pursuit',r:.82,hp:2,speed:4.65,climb:3.4,bite:2},
+  {name:'Brute',tip:'Heavy armor',r:1.15,hp:6,speed:2.3,climb:2,bite:3},
+  {name:'Spitter',tip:'Spits acid from range',r:.88,hp:3,speed:2.6,climb:2.6,bite:1},
+  {name:'Exploder',tip:'Bursts up close · shoot it near the horde',r:1,hp:2,speed:3.6,climb:2.4,bite:0},
+  {name:'Abomination',tip:'Boss · ground slam',r:1.9,hp:0,speed:2.45,climb:1.5,bite:3}
+]
+export const BOSS=5,BOSS_EVERY=5
+export const bossWave=wave=>wave%BOSS_EVERY===0
+const quota=h=>{
+  const n=5+3*h.wave+4*(h.players-1)
+  return bossWave(h.wave)?Math.ceil(n/2):n
+}
+// Acid lobbed by spitters and blasts from exploders and the boss's slam. The host
+// launches them; each player works out for themself whether they were caught.
+export const SPIT={gravity:14,speed:14,damage:1,radius:.62}
+export const BLAST=[{radius:3.4,damage:2,zombies:4},{radius:4.4,damage:2,zombies:0}]
+const FUSE=.8,SLAM=.9
+export const ageOf=(h,o)=>o.age??h.time-o.born
+const sight=(c,f,t)=>!blocked(c,{x:f.x,y:(f.y||0)+1.6,z:f.z},{x:t.x,y:(t.y??0)+1.2,z:t.z})
+function spit(c,f,t){
+  const h=c.horde
+  const from={x:f.x+Math.sin(f.yaw)*.55,y:(f.y||0)+1.55,z:f.z+Math.cos(f.yaw)*.55}
+  const dx=t.x-from.x,dy=(t.y??0)+1.1-from.y,dz=t.z-from.z
+  const time=.4+Math.hypot(dx,dz)/SPIT.speed
+  h.spits.push({id:++h.shots,x:from.x,y:from.y,z:from.z,vx:dx/time,vy:dy/time+.5*SPIT.gravity*time,vz:dz/time,born:h.time})
+}
+// An exploder bursts: it hurts nearby players and tears into the horde around it,
+// setting off any other exploder it kills.
+export function detonate(c,f){
+  const h=c.horde
+  if(!h||f.type!==4||f.burst===f.generation)return
+  f.burst=f.generation
+  const y=(f.y||0)+1
+  h.blasts.push({id:++h.shots,x:f.x,y,z:f.z,kind:0,born:h.time})
+  f.hp=0;f.dead=true;f.charge=0;f.fuse=0
+  const b=BLAST[0]
+  for(const o of c.foes){
+    if(o===f||!o.hp)continue
+    if(Math.hypot(o.x-f.x,(o.y||0)-(f.y||0),o.z-f.z)-o.r*.5>b.radius)continue
+    if(blocked(c,{x:f.x,y,z:f.z},{x:o.x,y:(o.y||0)+1,z:o.z}))continue
+    o.hp=Math.max(0,o.hp-b.zombies);o.flash=.14
+    if(!o.hp){o.dead=true;h.kills++;detonate(c,o)}
+  }
+}
 
 // Airdrops, Worms style. Not every wave earns one: a fast, clean clear makes a
 // drop likely and fills it with better crates. Crates parachute in and wait
@@ -157,16 +206,25 @@ function navigation(c){
   return nav
 }
 const entries=[[0,-24],[-21,-19],[21,-19],[21,6],[-21,6],[-18,25],[18,25],[0,26],[-21,-6],[21,-6],[5,-18],[-5,-18]]
+function pick(h){
+  if(h.boss===1)return BOSS
+  const s=h.serial
+  if(h.wave>=3&&s%7===3)return 4
+  if(h.wave>=2&&s%5===4)return 3
+  return h.wave>=2&&s%6===5?2:s%3===2?1:0
+}
 function spawn(c,team){
   const h=c.horde
-  const preferred=h.wave>=2&&h.serial%6===5?2:h.serial%3===2?1:0
-  const slot=c.foes.find(f=>!f.hp&&f.type===preferred)||c.foes.find(f=>!f.hp&&f.type<=h.wave)
+  const preferred=pick(h)
+  const slot=c.foes.find(f=>!f.hp&&f.type===preferred)||c.foes.find(f=>!f.hp&&f.type<=Math.min(2,h.wave))
   if(!slot)return
   for(let i=0;i<entries.length;i++){
     const [x,z]=entries[(h.serial+i)%entries.length],spot={x,z}
     if(team.some(p=>distance(p,spot)<10)||c.foes.some(f=>f.hp&&distance(f,spot)<1.8))continue
-    const hp=[2,2,6][slot.type]+Math.min(6,Math.floor((h.wave-1)/3))
-    Object.assign(slot,{x,z,y:0,vy:0,climb:0,wall:null,hp,max:hp,dead:false,generation:++h.serial,routeTime:0,flash:0})
+    const hp=slot.type===BOSS?30+10*h.wave/BOSS_EVERY+12*(h.players-1):ZOMBIES[slot.type].hp+Math.min(6,Math.floor((h.wave-1)/3))
+    Object.assign(slot,{x,z,y:0,vy:0,climb:0,wall:null,hp,max:hp,dead:false,generation:++h.serial,routeTime:0,flash:0,
+      charge:0,fuse:0,slam:0,rest:1.5,spit:1.2})
+    if(slot.type===BOSS)h.boss=2
     h.left--;h.wait=Math.max(.22,1.06-.068*h.wave-.12*(team.length-1))
     break
   }
@@ -174,7 +232,7 @@ function spawn(c,team){
 // Zombies climb: anyone standing on cover or a wall gets scaled and followed.
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
 const inside=(q,x,z,pad=0)=>Math.abs(x-q.x)<=q.w/2+pad&&Math.abs(z-q.z)<=q.l/2+pad
-export const CLIMB_SPEED=[2.6,3.4,2]
+export const CLIMB_SPEED=ZOMBIES.map(z=>z.climb)
 function terrain(c){
   const walls=c.platforms.filter(p=>p.cover)
   return {
@@ -204,19 +262,25 @@ function terrain(c){
 export function advance(c,dt,team){
   if(!team.length||dt<=0)return
   const h=c.horde,nav=navigation(c),land=terrain(c)
-  h.wait-=dt
+  h.wait-=dt;h.time+=dt
+  // Acid and blasts only need to reach players for a moment.
+  h.spits=h.spits.filter(o=>h.time-o.born<2.6)
+  h.blasts=h.blasts.filter(o=>h.time-o.born<1)
   descend(c,dt)
   if(!h.left&&!c.foes.some(f=>f.hp)){
     if(!h.rest){
       h.rest=true;h.wait=5
-      // Score the wave, then maybe call in a drop. A long dry spell guarantees one.
-      h.grade=grade(h,quota(h));h.since++
+      // Score the wave, then maybe call in a drop. A long dry spell guarantees one,
+      // and beating a boss always earns a gold drop.
+      const boss=bossWave(h.wave)
+      h.grade=boss?3:grade(h,quota(h));h.since++
       const chance=[0,.3,.65,1][h.grade]
-      h.dropped=Math.random()<chance||h.since>=3?airdrop(c,team,h.grade):0
+      h.dropped=boss||Math.random()<chance||h.since>=3?airdrop(c,team,h.grade):0
       if(h.dropped){h.since=0;h.wait=7}
     }
     if(h.wait>0)return
     h.wave++;h.rest=false;h.players=team.length;h.left=quota(h);h.clock=0;h.touches=0
+    h.boss=bossWave(h.wave)?1:0
   }
   h.clock+=dt
   // Count every time a zombie gets its hands on someone, at most once a second each.
@@ -249,6 +313,7 @@ export function advance(c,dt,team){
       continue
     }else f.vy=0
     land.free(f)
+    if(special(c,f,target,team,dt))continue
     let goal=target
     const perch=land.perch(target)
     if(perch&&perch.y>f.y+.3){
@@ -266,7 +331,7 @@ export function advance(c,dt,team){
       // Up on a block: go straight for the target and drop off the edge if needed.
       const d=distance(f,goal)
       if(d<.85)continue
-      const dx=(goal.x-f.x)/d,dz=(goal.z-f.z)/d,step=Math.min(d,[2.85,4.65,2.3][f.type]*dt)
+      const dx=(goal.x-f.x)/d,dz=(goal.z-f.z)/d,step=Math.min(d,ZOMBIES[f.type].speed*dt)
       const x=clamp(f.x+dx*step,-24.9,24.9),z=clamp(f.z+dz*step,-29.9,29.9)
       if(!land.solid(x,z,f.y)){f.x=x;f.z=z;f.yaw=Math.atan2(dx,dz)}
       else if(!land.solid(x,f.z,f.y)){f.x=x;f.yaw=Math.atan2(dx,0)}
@@ -288,7 +353,7 @@ export function advance(c,dt,team){
       f.corner=nav.corner(f,goal);f.routeTime=.29
     }
     const aim=f.corner||goal,d=distance(f,aim)
-    const speed=[2.85,4.65,2.3][f.type]+Math.min(2.8,(h.wave-1)*.17)
+    const speed=ZOMBIES[f.type].speed+(f.type===BOSS?0:Math.min(2.8,(h.wave-1)*.17))
     let step=Math.min(speed*dt,d)
     // Stop short of a player on the ground, but walk right up to a wall to climb it.
     if((!f.corner&&d<(goal===target?.85:.05))||!d)continue
@@ -309,19 +374,60 @@ export function advance(c,dt,team){
     f.yaw=Math.atan2(dx,dz)
   }
 }
+// What spitters, exploders and the boss do instead of walking this tick.
+// Returns true when the zombie holds its ground.
+function special(c,f,target,team,dt){
+  const h=c.horde,near=r=>team.some(p=>distance(p,f)<r&&Math.abs((p.y??0)-(f.y||0))<2)
+  f.charge=0
+  if(f.type===3){
+    // Spitters stop at range and lob acid at anyone in sight.
+    f.spit=Math.max(0,(f.spit??1)-dt)
+    const d=distance(f,target)
+    if(d>=13||d<=1.7||!sight(c,f,target))return false
+    f.yaw=Math.atan2(target.x-f.x,target.z-f.z)
+    if(f.spit<.45)f.charge=1-f.spit/.45
+    if(!f.spit){spit(c,f,target);f.spit=2.2+Math.random()*.9}
+    return true
+  }
+  if(f.type===4){
+    // Exploders lit by someone close stop, swell up and burst.
+    if(!f.fuse&&!near(1.9))return false
+    f.fuse=(f.fuse||0)+dt;f.charge=Math.min(1,f.fuse/FUSE)
+    if(f.fuse>=FUSE)detonate(c,f)
+    return true
+  }
+  if(f.type===BOSS){
+    // The boss rears up and slams the ground around it.
+    f.rest=Math.max(0,(f.rest??2)-dt)
+    if(!f.slam&&(f.rest||!near(3.7)))return false
+    f.slam=(f.slam||0)+dt;f.charge=Math.min(1,f.slam/SLAM)
+    if(f.slam>=SLAM){
+      f.slam=0;f.rest=3.2;f.charge=0
+      h.blasts.push({id:++h.shots,x:f.x,y:f.y||0,z:f.z,kind:1,born:h.time})
+    }
+    return true
+  }
+  return false
+}
 export function swarmFrame(c){
-  const {wave,kills,left,wait,rest,grade,dropped}=c.horde
+  const h=c.horde,{wave,kills,left,wait,rest,grade,dropped}=h
+  const age=o=>Math.round((h.time-o.born)*100)
+  const spits=h.spits.map(o=>[o.id,...[o.x,o.y,o.z,o.vx,o.vy,o.vz].map(n=>Math.round(n*100)),age(o)])
+  const blasts=h.blasts.map(o=>[o.id,...[o.x,o.y,o.z].map(n=>Math.round(n*100)),o.kind,age(o)])
   const drops=[]
   c.items.forEach((a,i)=>{if(a.drop&&!a.got)drops.push([i,a.kind,a.amount,Math.round(a.dx*100),Math.round(a.dz*100),Math.round(a.h*100),a.serial,Math.round(a.floor*100)])})
   const active=[]
   c.foes.forEach((f,i)=>{
-    if(f.hp)active.push([i,f.generation,Math.round(f.x*100),Math.round(f.z*100),Math.round(f.yaw*100)||0,f.hp,Math.round((f.y||0)*100),f.climb?1:0])
+    if(f.hp)active.push([i,f.generation,Math.round(f.x*100),Math.round(f.z*100),Math.round(f.yaw*100)||0,f.hp,Math.round((f.y||0)*100),f.climb?1:0,Math.round((f.charge||0)*100)])
   })
-  return {wave,kills,left,rest:rest?Math.ceil(wait):0,grade:rest?grade:0,dropped:rest?dropped:0,drops,active}
+  return {wave,kills,left,rest:rest?Math.ceil(wait):0,grade:rest?grade:0,dropped:rest?dropped:0,drops,active,spits,blasts}
 }
 export function syncSwarm(c,frame){
-  const {wave,kills,left,rest,active,grade=0,dropped=0,drops=[]}=frame
+  const {wave,kills,left,rest,active,grade=0,dropped=0,drops=[],spits=[],blasts=[]}=frame
   Object.assign(c.horde,{wave,kills,left,rest,wait:rest,grade,dropped})
+  // Each carries its age when sent, so a late arrival is caught up to where it is now.
+  c.horde.spits=spits.map(([id,x,y,z,vx,vy,vz,age])=>({id,x:x/100,y:y/100,z:z/100,vx:vx/100,vy:vy/100,vz:vz/100,age:age/100}))
+  c.horde.blasts=blasts.map(([id,x,y,z,kind,age])=>({id,x:x/100,y:y/100,z:z/100,kind,age:age/100}))
   const live=new Set()
   for(const [i,kind,amount,x,z,h,serial,floor=LANDED*100] of drops){
     const a=c.items[i]
@@ -333,10 +439,12 @@ export function syncSwarm(c,frame){
     Object.assign(a,{got:false,kind,amount,dx:x/100,dz:z/100,th:h/100,floor:floor/100,serial})
   }
   for(const a of c.items)if(a.drop&&!live.has(a)&&!a.pending)a.got=true
-  for(const f of c.foes){f.dead=true;f.hp=0}
-  for(const [i,id,x,z,yaw,hp,y=0,climb=0] of active){
+  for(const f of c.foes){f.was=f.dead?0:f.hp;f.dead=true;f.hp=0}
+  for(const [i,id,x,z,yaw,hp,y=0,climb=0,charge=0] of active){
     const f=c.foes[i]
-    if(f.generation!==id)Object.assign(f,{x:x/100,z:z/100,y:y/100,generation:id,max:hp,flash:0})
-    Object.assign(f,{dead:false,hp,tx:x/100,tz:z/100,ty:y/100,yaw:yaw/100,climb})
+    if(f.generation!==id)Object.assign(f,{x:x/100,z:z/100,y:y/100,generation:id,max:hp,flash:0,was:hp})
+    // A wound from a blast or another player's shot still shows as a hit.
+    else if(hp<f.was)f.flash=Math.max(f.flash||0,.14)
+    Object.assign(f,{dead:false,hp,tx:x/100,tz:z/100,ty:y/100,yaw:yaw/100,climb,charge:charge/100})
   }
 }

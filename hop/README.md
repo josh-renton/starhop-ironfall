@@ -18,7 +18,7 @@ Follow the gold marker on your minimap to eliminate the officer in each sector. 
 
 ### Zombies and ground combat
 
-Pick **Zombies** on the title screen or in a multiplayer room. Walkers, runners and armored brutes hunt the nearest survivor. Waves grow larger, faster and tougher over time. Up to 24 zombies can be active at once. Clear every zombie to earn five seconds to regroup. Each kill returns three rifle rounds, and the next wave restores your hearts and grants 36 rounds, up to the reserve limit.
+Pick **Zombies** on the title screen or in a multiplayer room. Walkers, runners and armored brutes hunt the nearest survivor and climb onto any block you stand on. From wave 2, spitters stop at range and lob acid. From wave 3, exploders swell up and burst when they reach you; shoot one in a crowd and the blast tears through the zombies around it. Every fifth wave is a boss wave: an Abomination with a ground slam you can jump over, and half the usual escort. Waves grow larger, faster and tougher over time. Each kill returns three rifle rounds. Hearts and ammo are not refilled between waves. Fast, clean waves can earn a parachute airdrop, and beating a boss always earns a gold one. Red arrows at the edge of the screen point to whatever just hurt you. In a multiplayer room, a player who runs out of lives watches a teammate until the last one falls. Your best wave on each map is saved, solo and team separately.
 
 Everyone has three lives. The team survives until the last player falls. The game saves your best solo wave for each map in this browser. Multiplayer results show the team total and individual kills.
 

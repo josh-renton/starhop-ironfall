@@ -1,7 +1,7 @@
 import {MODES,VERSION,obstructed} from '../rules.js'
 import {Vector3,Mesh,SphereGeometry,MeshPhongMaterial} from 'three'
 import {createRacer} from '../racer.js'
-import {blocked} from '../solids.js'
+import {blocked,solidHit} from '../solids.js'
 import {arenas,syncSwarm} from '../survival.js'
 import {deployPatrol} from '../creatures.js'
 import {courses,courseNumber} from '../levels.js'
@@ -30,15 +30,25 @@ function address(code){
   return url
 }
 
-export function createParty({game:g,view,sound,load,play,release,unlockMouse,closeMenu,feedback,mobile,paused,locked,toSolo}){
+export function createParty({game:g,view,sound,load,play,release,unlockMouse,closeMenu,feedback,mobile,paused,locked,toSolo,teamBest=()=>0}){
   let ws,offset=0,room=empty()
   let me=null,token,restore=null,current=null,joining=false,lastUpdate=0,lastCount,prevRank='',showAt=0
   let healUntil=0,online=false,lastFrames=[],hasClock=false,pingSeen=false
   // The lobby is a screen of its own. Closing it disconnects and returns to solo.
   let opened=false,wanted=null,notice=''
   const runners=[],labelPoint=new Vector3()
+  // Out of lives in team Zombies, you watch a teammate who is still fighting.
+  let watch=null,watchYaw=0
+  const chase=new Vector3(),look=new Vector3(),toCam=new Vector3()
   const app={inLobby:false,racing:false,tick,finish,leave,exit:()=>close(),returnToLobby,pauseMenu,open,
     get opened(){return opened},
+    get watching(){return watch!==null},
+    nextWatch(step=1){
+      const team=fighters()
+      if(!team.length)return
+      const i=team.findIndex(p=>p.id===watch)
+      watch=team[(i+step+team.length)%team.length].id;sound.play('select')
+    },
     lost:fall=>send('lost',{fall,lives:g.lives,stock:g.zombies?{...g.stock}:undefined}),
     shieldTurn:()=>g.coop&&room.turn===me&&room.players.length>1,
     alone:()=>room.players.length===1,
@@ -59,6 +69,17 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     }
   }
   const player=id=>room.players.find(p=>p.id===id)
+  const fighters=()=>room.players.filter(p=>p.id!==me&&p.connected&&p.lives>0)
+  // Start or stop watching. Only team Zombies keeps a fallen player in the game.
+  function spectate(on){
+    const team=on&&room.mode==='zombies'?fighters():[]
+    if(team.length&&!team.some(p=>p.id===watch))watch=team[0].id
+    if(!team.length)watch=null
+    view.spectating=watch!==null
+    document.body.classList.toggle('spectating',watch!==null)
+    $('watching').hidden=watch===null
+    return watch!==null
+  }
   const isHost=()=>me!==null&&room.host===me
   const serverNow=()=>performance.now()+offset
   const emitPing=()=>send('ping',{echo:performance.now()})
@@ -81,6 +102,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     }
   }
   function showLobby(){
+    spectate(false)
     if(!opened||(app.inLobby&&view.overview))return
     app.inLobby=true;app.racing=false;g.net=null
     closeMenu();release();unlockMouse()
@@ -189,7 +211,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
         }else info=mine.lives===0?(battle||zombies?'The others are still fighting.':'The remaining players are still racing.'):coop?'Waiting for everyone to reach the finish.':'Your time  ·  '+timeText(mine.finish)
       }else{
         text('startRace',host?(canStart?zombies?'Start survival':battle?'Start battle':solo?(coop?'Play solo':'Solo time trial'):coop?'Start co-op':'Start race':'Waiting for an opponent'):'Waiting for host')
-        info=zombies?'Hold off the horde. Three lives each. Survive together until the last player falls.':host&&!canStart?'Send the invite link to up to three friends to battle.':
+        info=zombies?'Hold off the horde. Three lives each. Survive together until the last player falls.'+(teamBest(room.map)?'  ·  Team best here: wave '+teamBest(room.map):''):host&&!canStart?'Send the invite link to up to three friends to battle.':
           solo?'Play now, or send the invite link. Friends can join between rounds.':
           coop?'Everyone must reach the finish.':battle?'Three lives each. Last soldier standing wins.':c.name+'  ·  '+(room.tags?'Friendly fire on':'Friendly fire off')
       }
@@ -231,7 +253,8 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     }
     restore=null
     play(false);g.active=false;g.lives=p.lives;g.out=!p.lives
-    if(p.finish!==null||g.out){g.won=!g.out;showAt=performance.now()+100}
+    if(g.out&&spectate(true))showAt=0
+    else if(p.finish!==null||g.out){g.won=!g.out;showAt=performance.now()+100}
     text('aimTip','');text('lastLap','');text('mission','')
     $('standings').innerHTML=''
   }
@@ -264,7 +287,10 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       for(const [i,used] of m.used.entries()){
         const b=g.course.blocks[i];if(used)b[b.prize?'used':'gone']=true
       }
-      if((mine.finish!==null||!mine.lives)&&!showAt)showAt=performance.now()+630
+      // A fallen Zombies player watches the rest of the team until the last one falls.
+      if(!mine.lives&&watch===null&&g.out&&spectate(true))showAt=0
+      else if(watch!==null&&!spectate(true)&&!showAt)showAt=performance.now()+630
+      if((mine.finish!==null||!mine.lives)&&!showAt&&watch===null)showAt=performance.now()+630
       if(app.inLobby)paintRoom()
     }else{
       if(m.phase==='results'&&m.mode==='coop'&&m.result?.win&&g.coop&&g.won&&!kit)
@@ -473,10 +499,18 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     text('mission',mission)
     text('lastLap',room.end&&!g.won?'Finish in '+Math.max(0,Math.ceil((room.end-serverNow())/1000))+'s':'')
     $('raceDisplay').hidden=paused()
-    if(online&&t>=0&&!g.out&&performance.now()-lastUpdate>=32){
+    if(watch!==null){
+      const p=player(watch),s=lastFrames.find(s=>s.id===watch)
+      const hearts=s?'♥'.repeat(s.heart)+'♡'.repeat(Math.max(0,3-s.heart)):''
+      const html='Watching '+nameOf(p).replace(/[&<>]/g,'')+'  '+hearts+'<small>'+(fighters().length>1?(mobile.matches?'Tap':'Click')+' to switch teammate':'Last one standing')+'</small>'
+      if($('watching').innerHTML!==html)$('watching').innerHTML=html
+    }
+    if(online&&t>=0&&(!g.out||watch!==null)&&performance.now()-lastUpdate>=32){
       lastUpdate=performance.now()
-      if(!g.won)report()
-      else if(!showAt&&player(me)?.finish==null)finish()
+      if(!g.out){
+        if(!g.won)report()
+        else if(!showAt&&player(me)?.finish==null)finish()
+      }
       const rows=ordered().map((p,i)=>{
         const state=lastFrames.find(s=>s.id===p.id)
         const z=me===p.id?g.pos.z:(state?.pos[2]??0)
@@ -511,6 +545,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       }
       return
     }
+    if(watch!==null)follow(cam,dt)
     cam.updateMatrixWorld()
     for(const r of runners){
       const s=r.data,p=player(r.player)
@@ -538,6 +573,22 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
         r.label.style.left=(50+labelPoint.x*50)+'%';r.label.style.top=(50-labelPoint.y*50)+'%'
       }
     }
+  }
+  // A chase camera over the watched teammate's shoulder, pulled in when a wall is in the way.
+  function follow(cam,dt){
+    const s=lastFrames.find(s=>s.id===watch),r=runners[watch]
+    if(!s||!r)return
+    const at=r.body.visible?r.pos:labelPoint.fromArray(s.pos)
+    const turn=s.yaw-watchYaw
+    watchYaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*6)
+    look.set(at.x,at.y+1.75,at.z)
+    toCam.set(Math.sin(watchYaw)*3.8,1.1,Math.cos(watchYaw)*3.8)
+    const span=toCam.length()
+    const wall=solidHit(g.course,look,toCam.clone().divideScalar(span),span)
+    chase.copy(look).addScaledVector(toCam,wall?Math.max(.2,wall.d-.3)/span:1)
+    cam.position.copy(chase)
+    cam.lookAt(at.x-Math.sin(watchYaw)*5,at.y+1.2,at.z-Math.cos(watchYaw)*5)
+    if(cam.zoom!==1){cam.zoom=1;cam.updateProjectionMatrix()}
   }
   $('copy').onclick=async()=>{
     const input=$('addr')

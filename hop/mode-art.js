@@ -168,26 +168,51 @@ export function buildField(scene,c){
 }
 
 // Ragged uniforms, luminous eyes and outstretched arms. Feet pivot at the hip.
+// Six kinds of dead: walker, runner, brute, spitter, exploder and the Abomination boss.
+export const ZOMBIE_SCALE=[1,.9,1.25,.95,1.15,2.1]
+const SKIN=[0x819c6b,0x98b6a6,0x7d8970,0xa3ad5c,0x8f8a62,0x6f7a5e]
+const COAT=[0x465741,0x9d3c27,0x313c47,0x4f5228,0x5a3a22,0x3a1714]
+const EYES=[0xffd029,0xff4126,0xffd029,0x9cff3a,0xff9a1a,0xff2a12]
 export function zombie(type){
-  const id='undead-'+type,skin=[0x819c6b,0x98b6a6,0x7d8970][type]
-  const coat=[0x465741,0x9d3c27,0x313c47][type],boots=0x201d1b
+  const id='undead-'+type,skin=SKIN[type],coat=COAT[type],boots=0x201d1b
+  const heavy=type===2||type===5
   const body=piece(id,b=>{
     b.box(coat,0,1.06,0,.65,.77,.4,.072,0,0,.16)
     b.box(boots,0,.81,-.04,.69,.13,.43,.016)
     b.box(0x312e27,0,1.15,.21,.46,.45,.07,.02)
     for(let i=0;i<3;i++)b.box(0x843225,-.12+i*.09,1.14,.26,.035,.32-i*.05,.025,0,-.45)
     b.box(skin,0,1.65,.17,.49,.51,.48,.09,-.12)
-    b.box(0x281c19,0,1.51,.406,.32,.119,.035,.01,-.08)
+    // A spitter's jaw hangs open over a swollen throat.
+    if(type===3){
+      b.box(0x1a0f0c,0,1.43,.36,.3,.2,.12,.02,-.2)
+      b.box(skin,0,1.33,.32,.36,.09,.3,.03,-.3)
+    }else b.box(0x281c19,0,1.51,.406,.32,.119,.035,.01,-.08)
     for(let i=-1;i<2;i++)b.box(0xe6d1a6,i*.083,1.54,.43,.055,.056,.02)
     for(const s of [-1,1]){
       b.box(boots,.12*s,1.71,.401,.19,.14,.052,.022,s*.17)
-      if(type===2)b.box(0x6d7470,.39*s,1.39,.03,.29,.32,.58,.05)
+      if(heavy)b.box(0x6d7470,.39*s,1.39,.03,.29,.32,.58,.05)
     }
-    if(type===2)b.disk(boots,0,1.89,.16,.36,.23,.29)
+    if(heavy)b.disk(boots,0,1.89,.16,.36,.23,.29)
     else b.box(boots,-.05,1.911,.12,.41,.08,.4,.03,.1)
+    // A bloated, split belly on the exploder.
+    if(type===4){
+      b.orb(0x7a6a4a,0,1.02,.16,.5,.47,.42)
+      b.orb(0x4a2a1a,0,1.02,.5,.18,.26,.05)
+    }
+    // Bone spurs along the Abomination's back and shoulders.
+    if(type===5)for(let i=0;i<5;i++){
+      b.box(0xd8cba6,(i-2)*.13,1.42+Math.abs(i-2)*-.05,-.26,.06,.34-Math.abs(i-2)*.06,.06,.01,0,0,-.6)
+      if(i<2)for(const s of [-1,1])b.box(0xd8cba6,s*(.36+i*.08),1.6,.03,.05,.26,.05,.01,s*.5)
+    }
   })
   const eyes=piece(id+'-eyes',b=>{
-    for(const s of [-1,1])b.box(type===1?0xff4126:0xffd029,s*.119,1.71,.436,.127,.067,.045,.016,s*.19)
+    for(const s of [-1,1])b.box(EYES[type],s*.119,1.71,.436,.127,.067,.045,.016,s*.19)
+    // Glowing acid in the spitter's throat; hot sores across the exploder's belly.
+    if(type===3)b.orb(0x9cff3a,0,1.4,.28,.17,.15,.16)
+    if(type===4)for(let i=0;i<7;i++){
+      const a=i*2.4,r=.18+.1*(i%3)
+      b.orb(i%2?0xff9a1a:0xffd27a,Math.sin(a)*r,1.02+Math.cos(a)*r*.9,.45+.05*(i%2),.07,.07,.05)
+    }
   },sparkle)
   const root=toy(body,eyes),limbs=[]
   for(const s of [-1,1]){
@@ -195,6 +220,7 @@ export function zombie(type){
       b.box(coat,0,0,.19,.21,.22,.49,.05)
       b.box(skin,0,0,.59,.16,.16,.42,.04)
       b.box(skin,0,-.05,.82,.18,.23,.16,.04)
+      if(type===5)for(let i=0;i<3;i++)b.box(0xd8cba6,(i-1)*.06,-.12,.95,.035,.05,.12,.01)
     }),s*.391,1.31,.08)
     const leg=attach(root,piece(id+'leg',b=>{
       b.box(coat,0,-.29,0,.245,.61,.28,.04)
@@ -202,16 +228,24 @@ export function zombie(type){
     }),s*.173,.76,0)
     limbs.push({arm,leg,s})
   }
-  root.scale.setScalar([1,.9,1.25][type])
+  const size=ZOMBIE_SCALE[type]
+  root.scale.setScalar(size)
   // While climbing, arms reach up over the lip in turn and the legs scrabble.
-  root.userData.animate=(t,_,climb=0)=>{
-    const stride=Math.sin(t*[6,10,5][type]*(climb?1.7:1))
+  // charge winds up an attack: a spitter rears back, an exploder swells and
+  // shudders, and the boss raises both arms for a slam.
+  root.userData.animate=(t,_,climb=0,charge=0)=>{
+    const stride=Math.sin(t*[6,10,5,6,7,4][type]*(climb?1.7:1))*(charge&&type!==4?.2:1)
     body.rotation.z=eyes.rotation.z=stride*.043
+    body.rotation.x=eyes.rotation.x=type===3?-.32*charge:0
+    if(type===4)root.scale.setScalar(size*(1+charge*(.2+.06*Math.sin(t*47))))
     for(const {arm,leg,s} of limbs){
       if(climb){
         leg.rotation.x=s*stride*.75-.35
         arm.rotation.x=-1.6+s*stride*.4
         arm.rotation.y=0
+      }else if(type===5&&charge){
+        leg.rotation.x=s*stride*.48
+        arm.rotation.x=.24-2.9*charge;arm.rotation.y=s*.25*charge
       }else{
         leg.rotation.x=s*stride*.48
         arm.rotation.x=.24+s*(.19+.25*stride)

@@ -7,7 +7,7 @@ import {SHIELD,RESPAWN,WEAPONS} from '../arsenal.js'
 import {platforms} from '../obstacles.js'
 import {reinforce,creaturePose} from '../creatures.js'
 import {blocked} from '../solids.js'
-import {arenas,advance,deployment,swarmFrame,cache} from '../survival.js'
+import {arenas,advance,deployment,swarmFrame,cache,detonate} from '../survival.js'
 import {strike,bossPose} from '../duel.js'
 import {generate,courses,newSeed} from '../levels.js'
 
@@ -266,7 +266,7 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
       if(coop&&orb>=0)turn=f.mask?p.id:null
       if(!f.hp){
         f.dead=true;p.kills++
-        if(world.horde)world.horde.kills++
+        if(world.horde){world.horde.kills++;detonate(world,f)}
       }
       broadcast({type:'damage',generation:f.generation,i:m.i,stomp:!!m.stomp,id:p.id,hp:f.hp,stage:f.stage,mask:f.mask,orb,turn,round},true)
     }else if(m.type==='block'&&Number.isInteger(m.i)){

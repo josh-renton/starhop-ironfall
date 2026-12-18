@@ -2,6 +2,7 @@ import {buildOperation,sentry} from './operation-art.js'
 import {creature,keeperBadge} from './critters.js'
 import {buildArena,gateArt,buildField,zombie} from './mode-art.js'
 import {createGore} from './gore.js'
+import {createImpacts} from './impacts.js'
 import * as T from 'three'
 import {backdrop,makePlatforms,themes,makeBrick} from './garden.js'
 import {coin,gem,bonus,spring,arch,captain,glob} from './toys.js'
@@ -103,6 +104,14 @@ export class Screen {
     this.fragments=new T.InstancedMesh(new T.BoxGeometry(1,1,.28),new T.MeshBasicMaterial(),360)
     this.fragments.frustumCulled=false;scene.add(this.fragments);this.bits=[]
     this.gore=game.zombies?createGore(scene,this):null
+    this.impacts=game.zombies?null:createImpacts(scene,this)
+    this.shake=0
+    // Acid in flight: a glowing green glob.
+    this.globules=Array.from({length:12},()=>{
+      const m=new T.Mesh(new T.SphereGeometry(.16,10,8),new T.MeshBasicMaterial({color:0x9cff3a,toneMapped:false}))
+      m.add(new T.Mesh(new T.SphereGeometry(.3,10,8),new T.MeshBasicMaterial({color:0x5fd11a,transparent:true,opacity:.35,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false})))
+      m.visible=false;scene.add(m);return m
+    })
     this.bubbles=[]
     for(let i=0;i<18;i++) {
       // A hot tracer: white-gold core inside an orange glow.
@@ -134,6 +143,33 @@ export class Screen {
     m.quaternion.setFromUnitVectors(up,span.normalize())
     m.material.color.setHex(color);m.userData.t=0;m.visible=true
   }
+  impact(f,at,kill){
+    if(this.impacts)this.impacts.hit(f,at,kill,this.cam.position)
+    else this.spray(f.x,f.y+f.r,f.z,kill?24:6,undefined,kill?1:.42)
+  }
+  // An acid glob bursting: a green puddle where it lands on the ground.
+  acid(x,y,z,wall){
+    if(!wall||y<.3)this.gore?.splat(x,y,z,.35+Math.random()*.25,0,0x5f8a12)
+  }
+  // An exploder bursting (0) or the Abomination's ground slam (1).
+  blast(x,y,z,kind){
+    const d=this.cam.position.distanceTo(span.set(x,y,z))
+    this.shake=Math.max(this.shake,Math.max(0,1-d/(kind?16:12))*(kind?1:.8))
+    if(kind){
+      // A shockwave of dust and grit rolling out across the ground.
+      this.boom(x,y+.2,z,4.4)
+      for(let i=0;i<36;i++){
+        const a=i/36*Math.PI*2,n=7+Math.random()*3
+        this.bits.push({x:x+Math.sin(a)*1.2,y:y+.15,z:z+Math.cos(a)*1.2,vx:Math.sin(a)*n,vy:1+Math.random()*2.5,vz:Math.cos(a)*n,
+          life:.4+Math.random()*.3,spin:a,h:.09+Math.random()*.1,col:new T.Color([0x6b5a3c,0x8a7a5a,0x4a4030][i%3])})
+      }
+      this.gore?.splat(x,y,z,1.6,0,0x2a2418)
+    }else{
+      this.boom(x,y,z,3.4)
+      this.spray(x,y,z,30,[0xff9a1a,0xffd27a,0x2a2826,0x9cff3a],1.2)
+    }
+    if(this.bits.length>360)this.bits.splice(0,this.bits.length-360)
+  }
   boom(x,y,z,radius=2.9){
     const m=this.booms[this.boomIndex++%this.booms.length]
     m.position.set(x,y,z);m.userData={t:0,radius};m.visible=true
@@ -161,6 +197,13 @@ export class Screen {
     const speed=Math.min(1,Math.hypot(vel.x,vel.z)/7.3)
     cam.position.copy(pos);cam.position.y+=1.95+(ground?.028*Math.sin(walk*2)*speed:0)-.087*land*Math.sin(land*Math.PI)
     cam.rotation.set(pitch-game.tilt+.013*shot*shot,yaw,0,'YXZ')
+    // Blasts nearby shake the view.
+    if(this.shake>0){
+      const k=this.shake*this.shake*.12
+      cam.position.x+=(Math.random()-.5)*k;cam.position.y+=(Math.random()-.5)*k
+      cam.rotation.z+=(Math.random()-.5)*k*.5
+      this.shake=Math.max(0,this.shake-dt*2.2)
+    }
     const zoom=1+(game.weapon===2?1.25:.56)*game.aim-.074*game.sprint
     if(zoom!==cam.zoom){cam.zoom=zoom;cam.updateProjectionMatrix()}
     this.beforeRender?.(game,cam,dt)
@@ -210,15 +253,24 @@ export class Screen {
       if(!f.mesh.visible)continue
       f.mesh.position.set(f.x,f.y,f.z)
       f.mesh.rotation.y=game.zombies?f.yaw||0:Math.atan2(pos.x-f.x,pos.z-f.z)
-      f.mesh.userData.animate?.(time+f.phase,f.stage||1,game.zombies?f.climb||0:f.charge||0)
-      // Zombies flash blood-red when hit; everything else flashes white-hot.
+      f.mesh.userData.animate?.(time+f.phase,f.stage||1,game.zombies?f.climb||0:f.charge||0,game.zombies?f.charge||0:0)
+      // Zombies flash blood-red when hit; everything else glows hot for a moment
+      // around the wound rather than turning white.
       for(const [m,base] of f.materials){
         if(game.zombies)m.emissive.setRGB(3.6*f.flash,.1*f.flash,.06*f.flash).add(base)
-        else m.emissive.setRGB(4*f.flash,2.5*f.flash,1.75*f.flash).add(base)
+        else m.emissive.setRGB(1.5*f.flash,.42*f.flash,.16*f.flash).add(base)
       }
       f.sh.position.set(f.x,(game.zombies?f.y||0:f.p.y)+.018,f.z)
     }
     this.gore?.update(game,dt,pos)
+    this.impacts?.update(game,dt)
+    const spits=game.spits||[]
+    this.globules?.forEach((m,i)=>{
+      const s=spits[i];m.visible=!!s
+      if(!s)return
+      m.position.copy(s.pos);m.scale.setScalar(1+.15*Math.sin(time*30+i))
+      if(dt&&Math.random()<.6)this.spray(s.pos.x,s.pos.y,s.pos.z,1,[0x9cff3a,0x5fd11a],.12)
+    })
     for(const a of course.blocks){
       a.mesh.visible=!a.gone&&nearby(a)
       a.mesh.position.y=a.y+.24*Math.sin((a.bump||0)*Math.PI)
@@ -290,7 +342,7 @@ export class Screen {
     if(n){
       this.fragments.instanceMatrix.needsUpdate=true;this.fragments.instanceColor.needsUpdate=true
     }
-    this.hand.update({bash:game.bash||0,weapon:game.shown||0,swap:game.swap||0,aim:game.aim,sprint:game.sprint,reload:game.shown?0:game.reload,time,dt,aspect:cam.aspect,speed,grounded:!!ground,vy:vel.y,shot,land,walk,visible:!won&&!this.overview})
+    this.hand.update({bash:game.bash||0,weapon:game.shown||0,swap:game.swap||0,aim:game.aim,sprint:game.sprint,reload:game.shown?0:game.reload,time,dt,aspect:cam.aspect,speed,grounded:!!ground,vy:vel.y,shot,land,walk,visible:!won&&!this.overview&&!this.spectating})
     this.r.info.reset()
     this.r.setRenderTarget(this.target)
     this.r.clear();this.r.render(this.scene,cam);this.r.clearDepth();this.r.render(this.hand.scene,this.hand.camera)

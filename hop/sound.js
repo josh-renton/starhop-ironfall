@@ -98,7 +98,7 @@ const battle = {
 
 const hz = midi => 440 * 2 ** ((midi - 69) / 12)
 const minInterval = {
-  land: .125, empty: .24, flesh: .05, splatter: .08, bite: .15, punch: .3, danger: .20, reload: .75, warn: .48,
+  land: .125, empty: .24, flesh: .05, splatter: .08, bite: .15, spit: .2, acid: .1, fuse: .3, slam: .5, growl: .8, roar: 2, punch: .3, danger: .20, reload: .75, warn: .48,
   shield: .16, break: .32, boom: .07, shieldHit: .12, swap: .08, wave: .34, boost: .28, bossDown: 1, phase: .55
 }
 
@@ -588,6 +588,43 @@ export function createAudio() {
         puff(t, 3200, .07, .12, effects, 1400, .001, 'bandpass', 2.5)
         puff(t + .05, 1300, .22, .1, effects, 500, .005, 'bandpass', 3)
         tone(t, 90, .35, .07, 'sawtooth', 62)
+        break
+      case 'spit':
+        // A wet hock as a spitter lets fly.
+        puff(t, 600 * pitch, .16, .14, effects, 1800, .004, 'bandpass', 2.2)
+        puff(t + .03, 2600, .1, .06, effects, 1200, .002, 'bandpass', 3)
+        tone(t, 220 * pitch, .12, .05, 'sawtooth', 120)
+        break
+      case 'acid':
+        // Acid landing: a splat and a fizzing hiss.
+        puff(t, 700, .1, .12, effects, 250, .001, 'lowpass', 2)
+        puff(t + .02, 5200, .55, .07, effects, 3600, .01, 'highpass', .7)
+        break
+      case 'fuse':
+        // An exploder swelling: a rising, bubbling groan and a hiss.
+        puff(t, 400, .8, .14, effects, 1600, .05, 'bandpass', 4)
+        tone(t, 70, .8, .12, 'sawtooth', 160)
+        puff(t, 4200, .8, .04, effects, 6000, .2, 'highpass', .8)
+        break
+      case 'slam':
+        // The Abomination's fists hitting the ground: a huge, low impact.
+        duck(.4)
+        tone(t, 55, .9, .3, 'sine', 24, effects, .05)
+        puff(t, 380, 1.1, .32, effects, 45, .002, 'lowpass', .8)
+        puff(t, 2200, .12, .12, effects, 700, .001)
+        break
+      case 'growl':
+        // The boss rearing up for a slam.
+        tone(t, 62, .7, .14, 'sawtooth', 48, effects, .1, .08)
+        puff(t, 300, .7, .12, effects, 180, .08, 'bandpass', 3)
+        break
+      case 'roar':
+        // A boss wave begins: a long, distorted roar.
+        duck(1.2)
+        tone(t, 48, 1.8, .2, 'sawtooth', 40, effects, .3, .15)
+        tone(t, 73, 1.6, .12, 'sawtooth', 52, effects, .3, .2)
+        puff(t, 520, 1.8, .2, effects, 220, .2, 'bandpass', 2.4)
+        puff(t + .1, 1500, 1.2, .06, effects, 700, .3, 'bandpass', 2)
         break
       case 'flesh':
         // A round into a zombie: a wet slap with a dull thud under it.

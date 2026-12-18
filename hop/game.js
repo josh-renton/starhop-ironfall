@@ -1,11 +1,11 @@
 import {Vector3,Ray,Sphere,Euler,MathUtils} from 'three'
 import {solidHit,blocked} from './solids.js'
-import {advance,deployment,cache,unpackStock,CRATES,GRADES} from './survival.js'
+import {advance,deployment,cache,unpackStock,CRATES,GRADES,ZOMBIES,BOSS,bossWave,detonate,ageOf,SPIT,BLAST} from './survival.js'
 import {creaturePose,creatureAttack,reinforce} from './creatures.js'
 import {HORROR} from './sound.js'
 import {LIVES,spawnPoint} from './rules.js'
-// Hearts lost to a zombie bite, by type: walker, runner, brute.
-const BITE=[2,2,3]
+// Hearts lost to a zombie bite, by type. Exploders don't bite: they burst.
+const BITE=ZOMBIES.map(z=>z.bite)
 import {generate,courses} from './levels.js'
 import {platforms,encounter} from './obstacles.js'
 import {strike,bossPose,duel,stepZones} from './duel.js'
@@ -16,6 +16,7 @@ const inside=(o,p,pad=.21)=>Math.abs(o.x-p.x)<p.w/2+pad&&Math.abs(o.z-p.z)<p.l/2
 const boxHit=(o,b,ext=.88)=>Math.abs(o.x-b.x)<ext&&Math.abs(o.z-b.z)<ext
 // Effect palettes: brass and sparks, steel shards, and bloody impacts.
 const gold=[0xd6a03c,0xffe0a0,0x8a6420],cyan=[0x9aa6ad,0xd8d2c4,0x4c5257],pink=[0x8e1a14,0xc23a24,0x3a0b08]
+const acid=[0x9cff3a,0x5fd11a,0xd8ff7a,0x2f6b0c]
 const tints={shield:[0x9cc4d4,0xd8d2c4,0x5f7f8f],scatter:[0x7d8a4a,0xd8d2c4,0xd6a03c],
   lance:[0x9b6be0,0xe4d8f0,0x4c2c8a],rocket:[0xff7a1a,0xffd27a,0x2a2826]}
 export const CAPACITY=18
@@ -39,6 +40,8 @@ export class Game {
   load(index,bossOnly=false,mode='solo',players=1,side=1,run={}){
     this.mode=mode;this.side=side;this.battle=mode==='battle';this.coop=mode==='coop'
     this.zombies=mode==="zombies";this.wave=1;this.drop=0;this.graded=false
+    // Where recent hits came from, acid in flight, and the horde attacks already handled.
+    this.threats=[];this.spits=[];this.seen=new Set();this.bossUp=false
     this.lives=LIVES;this.out=false
     this.seed=this.battle?0:run.seed||0;this.tier=this.battle?0:run.tier||0
     this.heat=index+.4*this.tier
@@ -197,8 +200,10 @@ export class Game {
     this.event('notice',(fall?'Off the edge!':'Down!')+'  ·  '+this.lives+(this.lives===1?' life left':' lives left'),this.delay)
   }
   // Armor soaks up one whole hit, however hard it is.
-  hurt(amount=1,grace=1.55,guard=1.1){
+  // from: where the hit came from, for the red arrow on screen.
+  hurt(amount=1,grace=1.55,guard=1.1,from=null){
     if(this.iFrames>0||this.delay||this.won||this.out)return false
+    this.warn(from)
     if(this.shield>0){
       this.shield--;this.iFrames=guard;this.shieldFlash=1;this.sound.play('shieldHit')
       this.event('notice',this.shield?'Armor  ·  '+this.shield+' left':'Armor broken!',.75)
@@ -208,6 +213,26 @@ export class Game {
     if((this.heart-=amount)<=0)this.die(false)
     else this.sound.play('hurt')
     return true
+  }
+  // Remember where an attack came from. Repeat hits from the same spot refresh one arrow.
+  warn(from){
+    if(!from||!Number.isFinite(from.x))return
+    const near=this.threats.find(t=>Math.hypot(t.x-from.x,t.z-from.z)<2.5)
+    if(near)Object.assign(near,{x:from.x,z:from.z,t:1})
+    else{this.threats.push({x:from.x,z:from.z,t:1});if(this.threats.length>4)this.threats.shift()}
+  }
+  // Where a shot met an enemy, so the hit shows at the wound rather than the middle.
+  mark(f,to,from){
+    if(!f?.kind)return
+    vec.subVectors(to,from).normalize()
+    f.lastHit={x:to.x,y:to.y,z:to.z,dx:vec.x,dy:vec.y,dz:vec.z,at:this.time}
+  }
+  wound(f,kill){
+    if(this.zombies)return
+    const at=f.lastHit&&this.time-f.lastHit.at<1.5?f.lastHit:null
+    f.lastHit=null
+    if(this.view.impact)this.view.impact(f,at,kill)
+    else this.view.spray(f.x,f.y+f.r,f.z,kill?24:6,kill?undefined:cyan,kill?1:.42)
   }
   damage(f,stomp=false,reply=null,orb=-1,power=1,pierce=false){
     if(f.dead||(!reply&&this.out))return
@@ -254,23 +279,24 @@ export class Game {
       f.flash=.14
       if(f.hp<=0){
         // Zombie blood and bodies come from the renderer's gore effects.
-        f.dead=true;if(!this.zombies)this.view.spray(f.x,f.y+f.r,f.z,24)
+        f.dead=true;this.wound(f,true)
         if(f===this.boss){this.shots=[];this.event('notice','Gate open!',1.6)}
-      }
+      }else this.wound(f,false)
       return
     }
     f.flash=.14;this.hit=.155
     this.popped=f.hp<=0
     if(!this.popped){
       this.sound.play(this.zombies?'flesh':'hit')
-      if(!this.zombies)this.view.spray(f.x,f.y+f.r,f.z,6,cyan,.42)
+      this.wound(f,false)
       return
     }
     f.dead=true;this.pops++
     if(f.soldier)this.rounds(3)
     if(this.zombies){
       this.rounds(3)
-      if(!this.net)this.course.horde.kills++
+      // A shot exploder still bursts, catching the horde around it. Online the host does this.
+      if(!this.net){this.course.horde.kills++;detonate(this.course,f)}
     }
     if(this.chainTimer<=0)this.chain=0
     this.chain=Math.min(5,this.chain+1);this.chainTimer=4.25
@@ -278,7 +304,8 @@ export class Game {
     this.score+=pts
     this.event('points','+'+pts+(stomp?'  STOMP':this.chain>1?'  ×'+this.chain:''))
     this.sound.play(this.zombies?'splatter':stomp?'stomp':'pop')
-    if(!this.zombies)this.view.spray(f.x,f.y+f.r,f.z,f===this.boss?96:24,undefined,f===this.boss?1.6:1)
+    if(f===this.boss)this.view.spray(f.x,f.y+f.r,f.z,96,undefined,1.6)
+    this.wound(f,true)
     if(this.chain===3&&f!==this.boss){
       this.rush=6;this.reload=0;this.ammo=CAPACITY
       this.sound.play('bonus');this.event('notice','Adrenaline!',1.15)
@@ -411,7 +438,7 @@ export class Game {
     this.net?.blast(from,to,target?.player,1,'bubble')
     if(target?.player!=null)return
     if(target?.orb!=null)this.damage(this.boss,false,null,target.orb)
-    else if(target?.kind)this.damage(target)
+    else if(target?.kind){this.mark(target,to,from);this.damage(target)}
     else if(target?.pos)this.popShot(target,to)
     else if(target)this.bonus(target)
     else if(first)this.view.spray(to.x,to.y,to.z,5,cyan,.37)
@@ -430,7 +457,7 @@ export class Game {
     if(target?.player!=null)return
     this.hit=.135
     if(target?.orb!=null)this.damage(this.boss,false,null,target.orb)
-    else if(target?.kind)this.damage(target,false,null,-1,PUNCH.power,true)
+    else if(target?.kind){this.mark(target,to,from);this.damage(target,false,null,-1,PUNCH.power,true)}
     else if(target?.pos)this.popShot(target,to)
     else if(target)this.bonus(target)
     this.view.spray(to.x,to.y,to.z,8,[0x8a8178,0xd8cfc0,0x4a4440],.45)
@@ -450,7 +477,7 @@ export class Game {
       this.view.pulse(barrel,to,'scatter')
       if(t?.player!=null){player=t;onPlayer++}
       else if(t?.orb!=null)orb??=t.orb
-      else if(t?.kind)tally.set(t,(tally.get(t)||0)+w.power)
+      else if(t?.kind){if(!tally.has(t))this.mark(t,to,from);tally.set(t,(tally.get(t)||0)+w.power)}
       else if(t?.pos){if(!t.dead)this.popShot(t,to)}
       else if(t)blocks.add(t)
       else if(first)this.view.spray(to.x,to.y,to.z,2,tints.scatter,.3)
@@ -467,7 +494,7 @@ export class Game {
       if(t===null){end=d;break}
       if(t.player!=null){player=t;end=d;break}
       if(t.orb!=null){if(!orb){orb=true;this.damage(this.boss,false,null,t.orb)}}
-      else if(t.kind)this.damage(t,false,null,-1,w.power,true)
+      else if(t.kind){this.mark(t,at,from);this.damage(t,false,null,-1,w.power,true)}
       else if(t.pos)this.popShot(t,at)
       else{this.bonus(t);end=d;break}
     }
@@ -525,32 +552,24 @@ export class Game {
     for(const b of breakable)this.bonus(b)
   }
   survival(dt){
-    const c=this.course
+    const c=this.course,h=c.horde
     if(!this.net)advance(c,dt,[this.pos])
     // No free refills between waves: supplies only come in airdrops.
-    if(this.wave!==c.horde.wave){
-      this.wave=c.horde.wave;this.sound.play('checkpoint');this.graded=false
-      this.event('notice','Wave '+this.wave,1.6)
+    if(this.wave!==h.wave){
+      this.wave=h.wave;this.sound.play('checkpoint');this.graded=false
+      if(bossWave(this.wave)){
+        this.event('notice','Wave '+this.wave+'  ·  Boss wave!',2.2);this.sound.play('roar')
+      }else this.event('notice','Wave '+this.wave,1.6)
     }
-    if(c.horde.rest&&c.horde.grade&&!this.graded){
+    if(h.rest&&h.grade&&!this.graded){
       this.graded=true
-      const g=GRADES[c.horde.grade],n=c.horde.dropped
-      this.event('notice','Wave cleared  ·  '+g+(n?'  ·  Airdrop! '+n+(n>1?' crates':' crate')+' incoming':'  ·  No drop this time'),2.6)
+      const g=GRADES[h.grade],n=h.dropped
+      this.event('notice',(bossWave(this.wave)?'Boss beaten':'Wave cleared')+'  ·  '+g+(n?'  ·  Airdrop! '+n+(n>1?' crates':' crate')+' incoming':'  ·  No drop this time'),2.6)
       if(n)this.sound.play('powerup')
     }
-    for(const a of c.items){
-      if(!a.drop||a.got)continue
-      if(this.net&&a.th!=null)a.h+=(a.th-a.h)*(1-Math.exp(-10*dt))
-      if(a.h<=a.floor+.01&&!a.landed){a.landed=true;if(a.kind!==7)this.view.spray(a.dx,a.floor-.85,a.dz,14,[0x6b5a3c,0x8a7a5a,0x4a4030],.5)}
-      if(a.h>a.floor+.5)a.landed=false
-    }
+    this.track(dt)
     for(const f of c.foes){
       if(f.dead)continue
-      if(this.net&&f.tx!=null){
-        const t=1-Math.exp(-28*dt)
-        f.x+=(f.tx-f.x)*t;f.z+=(f.tz-f.z)*t;f.y+=((f.ty??0)-(f.y??0))*t
-      }
-      f.flash=Math.max(0,f.flash-dt)
       // A zombie that has climbed up to you can reach you there too.
       const fy=f.y||0,p=this.pos
       if(f.climb||p.y>=fy+f.r*1.92||p.y+1.2<=fy)continue
@@ -561,9 +580,10 @@ export class Game {
       if(gap>.001){dx/=gap;dz/=gap}else{dx=Math.sin(this.yaw);dz=Math.cos(this.yaw)}
       // Bodies are solid: no running through the horde.
       this.shove(f.x,f.z,f.r+.42,fy,fy+f.r*1.92)
-      // A bite: walkers and runners take two hearts, a brute takes all three.
+      if(!BITE[f.type])continue
+      // A bite: two hearts from most of the dead, three from a brute or the boss.
       const armor=this.shield
-      if(this.hurt(BITE[f.type]??2,.85,.7)){
+      if(this.hurt(BITE[f.type],.85,.7,f)){
         this.sound.play('bite');this.grab=.55
         this.vel.x+=dx*7.5;this.vel.z+=dz*7.5
         this.event('notice',this.heart>0?'Bitten!':'Torn apart',.8)
@@ -573,6 +593,83 @@ export class Game {
       }
     }
     this.grab=Math.max(0,(this.grab||0)-dt)
+  }
+  // Everything the horde does that shows on screen. This keeps running while a
+  // fallen player watches their team.
+  track(dt){
+    const c=this.course,p=this.pos
+    for(const a of c.items){
+      if(!a.drop||a.got)continue
+      if(this.net&&a.th!=null)a.h+=(a.th-a.h)*(1-Math.exp(-10*dt))
+      if(a.h<=a.floor+.01&&!a.landed){a.landed=true;if(a.kind!==7)this.view.spray(a.dx,a.floor-.85,a.dz,14,[0x6b5a3c,0x8a7a5a,0x4a4030],.5)}
+      if(a.h>a.floor+.5)a.landed=false
+    }
+    let boss=null
+    for(const f of c.foes){
+      if(f.dead){f.lit=false;continue}
+      if(this.net&&f.tx!=null){
+        const t=1-Math.exp(-28*dt)
+        f.x+=(f.tx-f.x)*t;f.z+=(f.tz-f.z)*t;f.y+=((f.ty??0)-(f.y??0))*t
+      }
+      f.flash=Math.max(0,f.flash-dt)
+      if(f.type===BOSS)boss=f
+      // A hiss as an exploder lights up, a growl as the boss rears for a slam.
+      if(f.charge>0&&!f.lit){
+        f.lit=true
+        if(Math.hypot(f.x-p.x,f.z-p.z)<24)this.sound.play(f.type===4?'fuse':f.type===BOSS?'growl':'spit')
+      }else if(!f.charge)f.lit=false
+    }
+    if(!!boss!==this.bossUp){
+      this.bossUp=!!boss;this.sound.setBoss?.(boss?2:0)
+      if(!boss&&!this.out){this.sound.play('bossDown');this.event('notice','Abomination down!',1.8)}
+    }
+    this.hazards(dt)
+  }
+  // Acid and blasts launched by the horde. Each is handled once, however late it arrives.
+  hazards(dt){
+    const h=this.course.horde,p=this.pos,safe=()=>!this.delay&&!this.out&&!this.won
+    for(const o of h.spits){
+      if(this.seen.has('s'+o.id))continue
+      this.seen.add('s'+o.id)
+      const age=Math.min(1.5,Math.max(0,ageOf(h,o)))
+      const s={pos:new V(o.x,o.y,o.z),v:new V(o.vx,o.vy,o.vz),from:{x:o.x,z:o.z},life:3}
+      // Catch a late arrival up to where it is along its arc.
+      s.pos.addScaledVector(s.v,age);s.pos.y-=.5*SPIT.gravity*age*age;s.v.y-=SPIT.gravity*age
+      this.spits.push(s)
+    }
+    for(const s of this.spits){
+      s.v.y-=SPIT.gravity*dt;s.life-=dt
+      const wall=solidHit(this.course,s.pos,s.v,dt)
+      s.pos.addScaledVector(s.v,wall?.d??dt)
+      if(safe()&&Math.hypot(s.pos.x-p.x,s.pos.z-p.z)<SPIT.radius&&s.pos.y>p.y-.1&&s.pos.y<p.y+2.05){
+        s.dead=true
+        if(this.hurt(SPIT.damage,1.1,.8,s.from))this.event('notice','Acid!',.7)
+      }else if(wall||s.pos.y<-1||s.life<=0)s.dead=true
+      if(s.dead){
+        this.view.spray(s.pos.x,s.pos.y,s.pos.z,12,acid,.55)
+        this.view.acid?.(s.pos.x,Math.max(0,s.pos.y),s.pos.z,!!wall)
+        if(Math.hypot(s.pos.x-p.x,s.pos.z-p.z)<22)this.sound.play('acid')
+      }
+    }
+    if(this.spits.length)this.spits=this.spits.filter(s=>!s.dead)
+    for(const b of h.blasts){
+      if(this.seen.has('b'+b.id))continue
+      this.seen.add('b'+b.id)
+      const age=ageOf(h,b),spec=BLAST[b.kind]
+      this.view.blast?.(b.x,b.y,b.z,b.kind)
+      this.sound.play(b.kind?'slam':'boom')
+      if(age>.6||!safe())continue
+      const d=Math.hypot(b.x-p.x,b.y-(p.y+.9),b.z-p.z)
+      if(d>=spec.radius)continue
+      // A slam only travels along the ground, so a well-timed jump clears it.
+      if(b.kind&&(p.y-b.y>.7||b.y-p.y>1.2))continue
+      if(blocked(this.course,{x:b.x,y:b.y+.4,z:b.z},{x:p.x,y:p.y+.9,z:p.z}))continue
+      const push=1-d/spec.radius
+      vec.set(p.x-b.x,0,p.z-b.z)
+      if(vec.lengthSq()<1e-4)vec.set(Math.sin(this.yaw),0,Math.cos(this.yaw))
+      this.vel.addScaledVector(vec.normalize(),6+8*push);this.launch(Math.max(this.vel.y,4+4*push))
+      if(this.hurt(b.kind||push>.45?spec.damage:1,1.1,.8,b))this.event('notice',b.kind?'Ground slam!':'Caught in the blast!',.8)
+    }
   }
   patrol(dt){
     if(this.zombies){
@@ -591,7 +688,7 @@ export class Game {
       if(horiz<f.r+.27&&this.pos.y<f.y+f.r*1.92&&this.pos.y+1.7>f.y){
         if(this.vel.y<0&&this.pos.y>=f.y+f.r*1.05){
           this.damage(f,true);this.launch(10.5)
-        }else this.hurt()
+        }else this.hurt(1,undefined,undefined,f)
       }
       // Enemies are solid to anyone on foot. In mid-air you pass by (and still take
       // the hit), so a creature in the way of a jump can't bounce you into a pit,
@@ -612,7 +709,7 @@ export class Game {
         o.dead=true
       }else if(Math.hypot(o.pos.x-this.pos.x,o.pos.z-this.pos.z)<.55&&o.pos.y>this.pos.y-.22&&o.pos.y<this.pos.y+2.02){
         o.dead=true
-        if(this.hurt()&&o.ice&&!this.delay)this.iceTime=1.4
+        if(this.hurt(1,undefined,undefined,{x:o.pos.x-o.v.x,z:o.pos.z-o.v.z})&&o.ice&&!this.delay)this.iceTime=1.4
       }
       if(o.dead)this.view.spray(o.pos.x,o.pos.y,o.pos.z,7,pink,.5)
     }
@@ -781,6 +878,10 @@ export class Game {
   }
   step(dt){
     this.time+=dt
+    for(const t of this.threats)t.t-=dt/1.6
+    if(this.threats.length&&this.threats[0].t<=0)this.threats=this.threats.filter(t=>t.t>0)
+    // Out of lives in team Zombies: the horde keeps moving while you watch.
+    if(this.out&&this.zombies&&this.net)this.track(dt)
     if(this.won||this.out)return
     if(this.delay>0){
       if((this.delay-=dt)<=0){

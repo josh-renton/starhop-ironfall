@@ -339,3 +339,11 @@ input{accent-color:var(--gold)}
 .groundMission.courseBtn:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#080e16ed,#12192291 49%,transparent 92%)}
 .groundMission.courseBtn span,.groundMission.courseBtn strong{z-index:2}
 @media(min-width:761px){.coursesGrid .courseBtn{height:8em}}
+
+/* Red arrows at the edge of the view, pointing to whatever just hurt you. */
+#threats{position:absolute;left:50%;top:50%;width:0;height:0}
+#threats i{position:absolute;left:-2.6rem;top:-1.6rem;width:5.2rem;height:3.2rem;opacity:0;
+  transform:rotate(var(--a,0rad)) translateY(calc(-1 * min(27vh,15rem)));
+  filter:drop-shadow(0 0 .45rem #ff1a0e) drop-shadow(0 0 1px #2a0503)}
+#threats i::before{content:'';position:absolute;inset:0;background:linear-gradient(#ff3b22,#a30d07 80%);
+  clip-path:polygon(50% 0,100% 72%,82% 100%,50% 58%,18% 100%,0 72%)}
