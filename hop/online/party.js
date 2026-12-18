@@ -47,6 +47,8 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     block:b=>send('block',{i:g.course.blocks.indexOf(b)}),
     blast:(from,to,target,power=1,kind='bubble')=>send('blast',{from:from.toArray(),to:to.toArray(),target,power,kind}),
     allies:()=>runners.filter(r=>r.body.visible&&r.player!==me).map(r=>r.pos),
+    // Other players' bodies, for keeping everyone out of each other's space.
+    bodies:()=>runners.filter(r=>r.body.visible&&r.player!==me&&!r.data?.down).map(r=>r.pos),
     targets(){
       if(g.coop){
         if(healUntil>serverNow())return []
@@ -523,7 +525,9 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       const delta=s.yaw-r.body.rotation.y
       r.body.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*f
       const d=cam.position.distanceTo(labelPoint.copy(r.pos).setY(r.pos.y+1.51))
-      const fade=Math.min(1,Math.max(0,(d-.74)/1.18))
+      // Players are solid, so this only hides a model the camera briefly ends up
+      // inside while network smoothing catches up.
+      const fade=Math.min(1,Math.max(0,(d-.32)/.3))
       r.guard.visible=s.shield>0&&fade>.3
       r.shot=Math.max(0,r.shot-dt*5)
       r.body.userData.animate({time:g.time,dt,speed:s.speed,grounded:s.ground,shot:r.shot,pitch:s.pitch,aim:s.aim,fade})

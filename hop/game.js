@@ -99,7 +99,7 @@ export class Game {
       this.pos.set(spot.x,spot.y,spot.z);this.yaw=spot.yaw;this.pitch=-.045
     }
     this.iceTime=0;this.heart=3;this.ammo=CAPACITY;this.reserve=RESERVE;this.dry=false;this.bash=0;this.rush=0;this.spare=true;this.cool=0
-    this.chain=0;this.chainTimer=0;this.squish=0;this.delay=0;this.iFrames=1.3;this.grab=0
+    this.chain=0;this.chainTimer=0;this.squish=0;this.delay=0;this.iFrames=1.3;this.grab=0;this.spawned=this.time
     this.aim=this.sprint=this.reload=this.walk=this.tilt=this.hit=this.hurtFlash=this.land=this.shot=0
     this.shots=[];this.coyote=.12;this.jumpBuffer=0;this.fireBuffer=false;this.tap=null
     // Losing a life costs the shield and special weapons. Their pickups return.
@@ -559,14 +559,8 @@ export class Game {
       if(gap>=f.r+.51)continue
       if(blocked(c,{x:f.x,y:fy+1,z:f.z},{x:p.x,y:p.y+1,z:p.z}))continue
       if(gap>.001){dx/=gap;dz/=gap}else{dx=Math.sin(this.yaw);dz=Math.cos(this.yaw)}
-      // Bodies are solid: no running through the horde. The push goes through
-      // velocity so walls still stop you being shoved inside them.
-      const wall=f.r+.42
-      if(gap<wall){
-        const into=this.vel.x*dx+this.vel.z*dz
-        if(into<0){this.vel.x-=into*dx;this.vel.z-=into*dz}
-        this.vel.x+=dx*(wall-gap)*24;this.vel.z+=dz*(wall-gap)*24
-      }
+      // Bodies are solid: no running through the horde.
+      this.shove(f.x,f.z,f.r+.42,fy,fy+f.r*1.92)
       // A bite: walkers and runners take two hearts, a brute takes all three.
       const armor=this.shield
       if(this.hurt(BITE[f.type]??2,.85,.7)){
@@ -599,6 +593,10 @@ export class Game {
           this.damage(f,true);this.launch(10.5)
         }else this.hurt()
       }
+      // Enemies are solid to anyone on foot. In mid-air you pass by (and still take
+      // the hit), so a creature in the way of a jump can't bounce you into a pit,
+      // and you can always land a stomp from above.
+      if(!f.dead&&this.ground&&this.pos.y<f.y+f.r*1.05)this.shove(f.x,f.z,f.r+.2,f.y,f.y+f.r*1.92)
       if(boss){duel(this,f,dt);continue}
       creatureAttack(this,f,dt,horiz)
     }
@@ -620,6 +618,22 @@ export class Game {
     }
     stepZones(this,dt)
     if(this.shots.length)this.shots=this.shots.filter(o=>o.life>0&&!o.dead)
+  }
+  // Keep the player out of a solid body standing at (x, z) between heights y0 and y1.
+  // The overlap is pushed out on the next move, where walls still apply. It is not
+  // added to velocity, which on ice would keep sliding you long after the bump.
+  shove(x,z,radius,y0,y1){
+    const p=this.pos
+    if(p.y>=y1||p.y+1.8<=y0)return false
+    let dx=p.x-x,dz=p.z-z
+    const gap=Math.hypot(dx,dz)
+    if(gap>=radius)return false
+    if(gap>.001){dx/=gap;dz/=gap}else{dx=Math.sin(this.yaw);dz=Math.cos(this.yaw)}
+    const into=this.vel.x*dx+this.vel.z*dz
+    if(into<0){this.vel.x-=into*dx;this.vel.z-=into*dz}
+    this.nudge??={x:0,z:0}
+    this.nudge.x+=dx*(radius-gap);this.nudge.z+=dz*(radius-gap)
+    return true
   }
   launch(speed){
     this.vel.y=speed;this.ground=null;this.spare=true;this.coyote=this.jumpBuffer=0
@@ -650,7 +664,7 @@ export class Game {
     const prev=p.y,was=this.ground
     v.y=Math.max(-32,v.y-dt*23.8)
     for(const axis of ['x','z']){
-      const old=p[axis];p[axis]+=v[axis]*dt
+      const old=p[axis];p[axis]+=v[axis]*dt+(this.nudge?.[axis]??0)
       for(const q of c.platforms){
         if(q.sunk||(!q.edge&&q.y<=p.y+.07)||p.y<(q.cover?-.4:q.y-2.12)||!inside(p,q))continue
         const radius=.21+(axis==='x'?q.w:q.l)*.5
@@ -666,6 +680,7 @@ export class Game {
         if(Math.abs(old-b[axis])>=.8799){p[axis]=b[axis]+Math.sign(old-b[axis])*.8801;v[axis]=0}
       }
     }
+    this.nudge=null
     p.y+=dt*v.y
     this.ground=null;this.below=null
     for(const b of c.blocks){
@@ -799,6 +814,10 @@ export class Game {
     this.tilt=approach(this.tilt,!this.ground&&!this.aim&&this.vel.y<4?.145:0,dt*.68)
     if(this.down.fire||this.fireBuffer)this.fire()
     if(!this.won)this.move(dt)
+    // Other players are solid too. Right after a respawn you can pass through,
+    // so everyone appearing on the same checkpoint isn't shoved off it.
+    if(this.net&&!this.won&&!this.delay&&this.time-(this.spawned??-9)>1.5)
+      for(const q of this.net.bodies?.()??[])this.shove(q.x,q.z,.82,q.y,q.y+1.9)
     if(!this.won&&!this.out&&!this.delay)this.flyRockets(dt)
     if(!this.won&&!this.out&&!this.delay)this.patrol(dt)
   }
