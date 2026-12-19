@@ -155,11 +155,16 @@ export function deployPatrol(c,[i,index,dx,dz,id]){
   Object.assign(f,{p,dx,dz,x:p.x+dx,y:p.y,z:p.z+dz,generation:id,dead:false,hp:f.max,
     cool:1.6,charge:0,cycle:0,flash:0,closed:false,lastBeat:0})
 }
+// Patrol respawns: none for the first 25 seconds, then one at a time with a
+// 16-second gap solo. More players and a higher threat tier shorten the gap,
+// never below 10 seconds, and only a few respawned enemies are around at once.
+export const PATROL={first:25,gap:16,perPlayer:2,perTier:.6,least:10,extra:1}
+export const patrolGap=(players,tier=0)=>Math.max(PATROL.least,PATROL.gap-PATROL.perPlayer*(players-1)-PATROL.perTier*tier)
 export function reinforce(c,time,team){
-  if((c.flat&&!c.operation)||c.battle||c.bossOnly||!team.length||time<(c.nextPatrol??14))return
+  if((c.flat&&!c.operation)||c.battle||c.bossOnly||!team.length||time<(c.nextPatrol??PATROL.first))return
   c.nextPatrol=time+1
   const alive=c.foes.filter(f=>f.hp>0)
-  if(alive.filter(f=>f.generation&&team.some(p=>Math.abs(p.z-f.p.z)<24)).length>=2+team.length)return
+  if(alive.filter(f=>f.generation&&team.some(p=>Math.abs(p.z-f.p.z)<24)).length>=PATROL.extra+team.length)return
   const available=c.foes.filter(f=>!f.hp&&!f.keeper&&!f.spec)
   if(!available.length)return
   const front=team.reduce((a,b)=>a.z<b.z?a:b)
@@ -177,7 +182,7 @@ export function reinforce(c,time,team){
     const data=[i,p.i,dx,dz,(c.foes[i].generation||0)+1]
     deployPatrol(c,data)
     c.deployments=(c.deployments||0)+1
-    c.nextPatrol=time+Math.max(5,9-team.length-.35*c.tier)
+    c.nextPatrol=time+patrolGap(team.length,c.tier||0)
     return data
   }
 }

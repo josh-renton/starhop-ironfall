@@ -8,7 +8,7 @@ Open [Starhop.html](../Starhop.html) in Chrome or another WebGL 2 browser. Click
 
 Follow the scrap, kill the boss and cross the checkered gate. Landing on a teal checkpoint island restores your hearts and sets your respawn point. The six longer courses have a second checkpoint before the boss. Once you land in the arena, you respawn there and the boss keeps any damage you dealt. Each course has three pink crystals. Look for small islands off to the side.
 
-Enemy patrols return during solo courses, Co-op and Race. The first reinforcements can appear after 14 seconds. Keepers and bosses stay defeated. Closed gates, walls, cargo, crates and moving barriers stop gunfire and shield targets from rocket blasts. The Arc Lance pierces enemies but stops at cover.
+Enemy patrols return during solo courses, Co-op and Race. The first reinforcements can appear after 25 seconds, then one at a time about every 16 seconds solo, a little sooner with more players or at higher threat tiers (never under 10 seconds). Keepers and bosses stay defeated. Closed gates, walls, cargo, crates and moving barriers stop gunfire and shield targets from rocket blasts. The Arc Lance pierces enemies but stops at cover.
 
 ### Ground missions in Solo, Co-op and Race
 
@@ -93,7 +93,7 @@ The browser stores times, scores, crystal records and settings locally when stor
 
 ## Development
 
-From the project root with Node.js and the existing npm dependencies installed, run `npm ci --prefix hop/online` once for the server packages. Then `node hop/build.mjs` rebuilds [Starhop.html](../Starhop.html), the single page for solo and multiplayer. Use `node hop/build.mjs --serve` to serve it with rooms at [127.0.0.1 on port 4174](http://127.0.0.1:4174/). The separate Skywild build is unchanged.
+From the project root with Node.js 22 or newer, run `npm ci` and `npm ci --prefix hop/online` once to install the build tools and server packages. Then `node hop/build.mjs` rebuilds [Starhop.html](../Starhop.html), the single page for solo and multiplayer. Use `node hop/build.mjs --serve` to serve it with rooms at [127.0.0.1 on port 4174](http://127.0.0.1:4174/). The separate Skywild build is unchanged.
 
 Run `node tests/starhop.mjs` to simulate the platform courses at 120 updates per second and the ground missions at 60. It checks automatic reload, checkpoint recovery, 36 crystals, the original opponents and reinforcements, all nine bosses, zombie waves, ground combat, projectile cover, Boss Rush, pickup placement, shields, each weapon's damage and the rocket jump. The driver uses player controls and reads object positions to guide its aim.
 
@@ -176,4 +176,11 @@ All state lives in memory in one process, so run a single instance. Rooms don't 
 
 ### Home Wi-Fi
 
-To play on a local network without a public site, double-click [Start Starhop Wi-Fi.command](../Start%20Starhop%20Wi-Fi.command) (or run `node hop/online/server.mjs --wifi`) on one computer and keep its window open. Everyone on the same Wi-Fi opens the address it prints. In this mode the server only answers devices on the same network. Guest networks that isolate devices may stop players connecting.
+To play with people on the same Wi-Fi without a public site, one computer runs the server. It needs [Node.js](https://nodejs.org) 22 or newer (the LTS download is fine).
+
+- **Mac:** double-click [Start Starhop Wi-Fi.command](../Start%20Starhop%20Wi-Fi.command). The first time, it installs the two small packages the server needs, so be online for that. If macOS says it can't check the file for malware (common after downloading a zip), right-click it, choose **Open**, then **Open** again.
+- **Windows or Linux:** in a terminal in the project folder, run `npm ci --prefix hop/online` once, then `node hop/online/server.mjs --wifi`.
+
+Keep the window open while you play. It prints an address such as `http://192.168.0.11:4175/`. Everyone, including the person hosting, opens that address and uses **Multiplayer** to create or join a room. In this mode the server only answers devices on the same network. Guest networks that isolate devices may stop players connecting. Press Control-C to stop it.
+
+Solo play doesn't need any of this: open Starhop.html straight from the folder.

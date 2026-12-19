@@ -9,4 +9,9 @@ if ! command -v node >/dev/null; then
   fi
   export PATH="${candidates[-1]:h}:$PATH"
 fi
+# The first run installs the two small packages the server needs.
+if [[ ! -d hop/online/node_modules ]]; then
+  print 'Setting up Starhop for the first time…'
+  npm ci --prefix hop/online --no-audit --no-fund || exit 1
+fi
 exec node hop/online/server.mjs --wifi

@@ -3,6 +3,7 @@ import {Game, CAPACITY, RESERVE, RESERVE_MAX, SCRAP_ROUNDS, SCRAP_EVERY, PUNCH, 
 import {courses, platformCount, generate} from '../hop/levels.js'
 import {WEAPONS, SHIELD, RESPAWN} from '../hop/arsenal.js'
 import {strike} from '../hop/duel.js'
+import {PATROL} from '../hop/creatures.js'
 
 // Use the real simulation with a fixed clock. Only rendering, sound and
 // notifications are replaced. The driver uses the same controls as a player.
@@ -220,6 +221,11 @@ console.log('Passed automatic reload and checkpoint recovery')
 assert.equal(platformCount, 9)
 assert.equal(courses.length, 12)
 const islands = courses.slice(0, platformCount)
+// These full runs keep the original, denser patrol pacing: a heavier load for
+// the driver than the game now uses, and the one its routes were tuned against.
+// The game's own pacing is checked on its own further down.
+const pacing = {...PATROL}
+Object.assign(PATROL, {first: 14, gap: 8, perPlayer: 1, perTier: .35, least: 5, extra: 2})
 for (const [index, course] of islands.entries()) {
   start(index)
   for (const island of game.course.platforms.slice(1, course.path.length)) visit(island)
@@ -238,6 +244,7 @@ for (const [index, course] of islands.entries()) {
   assert.equal(events.filter(e => e === 'finish').length, 1)
   console.log(course.name, game.gems, 'crystals,', game.coins, 'coins,', game.pops, 'pops, defeated', game.boss.spec.name)
 }
+Object.assign(PATROL, pacing)
 
 // Rush retries start a fresh three-heart duel, with the clock still running.
 game.load(8,true)
@@ -551,7 +558,10 @@ for (const mode of ['solo','coop','race']) {
   const c = generate(0,1,mode)
   const guard=c.gates[0].guard
   for(const f of c.foes){f.dead=true;f.hp=0}
-  for(const time of [14,24,34]){
+  // None before 25 seconds, then one every 16 seconds for a lone soldier.
+  assert.ok(!reinforce(c,24.9,[{x:0,z:0}]),'no reinforcements in the first 25 seconds')
+  for(const time of [25,41,57]){
+    assert.ok(!reinforce(c,time-.5,[{x:0,z:0}])||time===25,'reinforcements wait out the gap')
     const data=reinforce(c,time,[{x:0,z:0}])
     assert.ok(data)
     const f=c.foes[data[0]]

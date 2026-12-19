@@ -195,7 +195,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     const publicOrigin=env.PUBLIC_ORIGIN||env.RENDER_EXTERNAL_URL||undefined
     const server=await host(online?{online,port:number(env.PORT,8080),publicOrigin,
       trustProxy:env.TRUST_PROXY==='1',maxRooms:number(env.MAX_ROOMS,300),maxSockets:number(env.MAX_SOCKETS,1200),
-      maxPerIp:number(env.MAX_PER_IP,16)}:{})
+      maxPerIp:number(env.MAX_PER_IP,16)}:{online:false})
     if(online&&!publicOrigin)console.warn('PUBLIC_ORIGIN is not set. Set it to the public https address so invite links and origin checks use it.')
     console.log(online?'Starhop is online at '+server.url:
       'Starhop is running. Open this address on each device on your Wi-Fi.\n\n  '+server.url+'\n\nKeep this window open while playing. Press Control-C to stop.')
