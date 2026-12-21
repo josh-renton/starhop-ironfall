@@ -79,12 +79,15 @@
   <div id="stats" class="out">
     <div class="time"><svg><use href="#watch"/></svg><span id="timer">00:00</span>
       <button id="pause" aria-label="Pause game" title="Pause (Esc)"><i></i><i></i></button></div>
-    <div id="score">000000</div><div id="rush" hidden></div>
+    <div id="score">000000</div><div id="rush" hidden></div><div id="safe" hidden></div>
   </div>
   <div id="radar" hidden><canvas id="plan" width="288" height="216"></canvas><div id="objective"></div></div>
   <div id="boss" hidden><div class="out" id="bossName"></div><div id="lifeTrack"><div id="life"></div></div><div class="out" id="bossHint"></div></div>
   <div id="reticle"><i></i><i></i><i></i><i></i><b></b></div>
   <div id="hit"><i></i><i></i><i></i><i></i></div>
+  <div id="stamina"><i></i></div>
+  <div id="death" hidden><strong class="out" id="deathTitle"></strong><span class="out" id="deathCause"></span><em class="out" id="deathBack"></em></div>
+  <div id="roundEnd" hidden><small class="out" id="endKicker"></small><strong class="out" id="endTitle"></strong><span class="out" id="endInfo"></span></div>
   <div id="points" class="out"></div>
   <div id="notice" class="out" role="status"></div>
   <div id="threat"></div>
@@ -97,7 +100,7 @@
     <div id="keys">
       <span><kbd>WASD</kbd> Move</span>
       <span><kbd>Space</kbd> Double jump</span>
-      <span><kbd>Shift</kbd> Sprint</span>
+      <span><kbd>W</kbd><kbd>W</kbd> Sprint</span>
       <span><i class="mouse"></i> Fire</span>
       <span><i class="mouse right"></i> Aim</span>
       <span><kbd>R</kbd> Reload</span>

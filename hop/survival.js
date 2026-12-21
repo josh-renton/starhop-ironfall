@@ -63,7 +63,12 @@ export const ZOMBIES=[
   {name:'Exploder',tip:'Bursts up close · shoot it near the horde',r:1,hp:2,speed:3.6,climb:2.4,bite:0},
   {name:'Abomination',tip:'Boss · ground slam',r:1.9,hp:0,speed:2.45,climb:1.5,bite:3}
 ]
+// How big each kind is drawn, relative to a walker.
+export const ZOMBIE_SCALE=[1,.9,1.25,.95,1.15,2.1]
 export const BOSS=5,BOSS_EVERY=5
+// After a respawn the horde gives you a moment to get your bearings: nothing
+// can hurt you, and the dead hang back outside a ring around you. Firing ends it.
+export const SAFE={time:4,radius:6.5}
 export const bossWave=wave=>wave%BOSS_EVERY===0
 const quota=h=>{
   const n=5+3*h.wave+4*(h.players-1)
@@ -287,14 +292,16 @@ export function advance(c,dt,team){
   for(const f of c.foes){
     if(!f.hp)continue
     f.grip=Math.max(0,(f.grip||0)-dt)
-    if(!f.grip&&team.some(p=>distance(p,f)<f.r+.6&&Math.abs((p.y??0)-(f.y||0))<1.6)){h.touches++;f.grip=1}
+    if(!f.grip&&team.some(p=>!p.safe&&distance(p,f)<f.r+.6&&Math.abs((p.y??0)-(f.y||0))<1.6)){h.touches++;f.grip=1}
   }
   if(h.left&&h.wait<=0)spawn(c,team)
   for(const f of c.foes){
     if(!f.hp)continue
     f.y??=0
     const reach=p=>distance(p,f)+Math.abs((p.y??0)-f.y)
-    const target=team.reduce((a,b)=>reach(a)<reach(b)?a:b)
+    // Go after whoever is fair game. If everyone has just come back, wait for them.
+    const open=team.filter(p=>!p.safe)
+    const target=(open.length?open:team).reduce((a,b)=>reach(a)<reach(b)?a:b)
     // Scaling a wall: hands over the lip, then up onto the top.
     if(f.climb){
       const q=f.wall
@@ -314,6 +321,7 @@ export function advance(c,dt,team){
     }else f.vy=0
     land.free(f)
     if(special(c,f,target,team,dt))continue
+    if(target.safe&&distance(f,target)<SAFE.radius+.5){hold(f,target,nav,dt);continue}
     let goal=target
     const perch=land.perch(target)
     if(perch&&perch.y>f.y+.3){
@@ -374,16 +382,26 @@ export function advance(c,dt,team){
     f.yaw=Math.atan2(dx,dz)
   }
 }
+// Hang back from someone who has just come back, shuffling away while inside
+// the ring and watching them from its edge.
+function hold(f,t,nav,dt){
+  const d=distance(f,t)
+  if(d>.01)f.yaw=Math.atan2(t.x-f.x,t.z-f.z)
+  if(d>=SAFE.radius||f.y>.3)return
+  const n=d||1,step=ZOMBIES[f.type].speed*.8*dt
+  const next={x:clamp(f.x+(f.x-t.x)/n*step,-23.7,23.7),z:clamp(f.z+(f.z-t.z)/n*step,-28.7,28.7)}
+  if(nav.clear(f,next,.18)){f.x=next.x;f.z=next.z}
+}
 // What spitters, exploders and the boss do instead of walking this tick.
 // Returns true when the zombie holds its ground.
 function special(c,f,target,team,dt){
-  const h=c.horde,near=r=>team.some(p=>distance(p,f)<r&&Math.abs((p.y??0)-(f.y||0))<2)
+  const h=c.horde,near=r=>team.some(p=>!p.safe&&distance(p,f)<r&&Math.abs((p.y??0)-(f.y||0))<2)
   f.charge=0
   if(f.type===3){
     // Spitters stop at range and lob acid at anyone in sight.
     f.spit=Math.max(0,(f.spit??1)-dt)
     const d=distance(f,target)
-    if(d>=13||d<=1.7||!sight(c,f,target))return false
+    if(target.safe||d>=13||d<=1.7||!sight(c,f,target))return false
     f.yaw=Math.atan2(target.x-f.x,target.z-f.z)
     if(f.spit<.45)f.charge=1-f.spit/.45
     if(!f.spit){spit(c,f,target);f.spit=2.2+Math.random()*.9}

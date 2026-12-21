@@ -98,7 +98,7 @@ const battle = {
 
 const hz = midi => 440 * 2 ** ((midi - 69) / 12)
 const minInterval = {
-  land: .125, empty: .24, flesh: .05, splatter: .08, bite: .15, spit: .2, acid: .1, fuse: .3, slam: .5, growl: .8, roar: 2, punch: .3, danger: .20, reload: .75, warn: .48,
+  land: .125, empty: .24, flesh: .05, headshot: .05, winded: 1, defeat: 2, splatter: .08, bite: .15, spit: .2, acid: .1, fuse: .3, slam: .5, growl: .8, roar: 2, punch: .3, danger: .20, reload: .75, warn: .48,
   shield: .16, break: .32, boom: .07, shieldHit: .12, swap: .08, wave: .34, boost: .28, bossDown: 1, phase: .55
 }
 
@@ -625,6 +625,24 @@ export function createAudio() {
         tone(t, 73, 1.6, .12, 'sawtooth', 52, effects, .3, .2)
         puff(t, 520, 1.8, .2, effects, 220, .2, 'bandpass', 2.4)
         puff(t + .1, 1500, 1.2, .06, effects, 700, .3, 'bandpass', 2)
+        break
+      case 'defeat':
+        // The round is lost: a low brass fall and a dull drum.
+        tone(t, 196, .5, .09, 'sawtooth', 185, effects, .2)
+        tone(t + .42, 165, .55, .09, 'sawtooth', 155, effects, .2)
+        tone(t + .9, 131, 1.1, .1, 'sawtooth', 98, effects, .4)
+        puff(t + .9, 220, .7, .16, effects, 70, .005, 'lowpass', 1.4)
+        break
+      case 'headshot':
+        // A clean headshot: a hard crack with a short, bright ring over it.
+        puff(t, 3200, .05, .17, effects, 1400, .001, 'bandpass', 1.6)
+        tone(t, 1320, .18, .07, 'triangle', 1240)
+        tone(t, 240 * pitch, .07, .12, 'triangle', 90)
+        break
+      case 'winded':
+        // Out of breath: two ragged exhales.
+        puff(t, 900, .32, .06, effects, 500, .06, 'bandpass', 1.2)
+        puff(t + .45, 800, .36, .05, effects, 450, .06, 'bandpass', 1.2)
         break
       case 'flesh':
         // A round into a zombie: a wet slap with a dull thud under it.

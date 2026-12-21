@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import {Game, CAPACITY, RESERVE, RESERVE_MAX, SCRAP_ROUNDS, SCRAP_EVERY, PUNCH, DROP} from '../hop/game.js'
+import {Game, CAPACITY, RESERVE, RESERVE_MAX, SCRAP_ROUNDS, SCRAP_EVERY, PUNCH, DROP, headshot, headPower, STAMINA} from '../hop/game.js'
+import {SAFE, advance as horde} from '../hop/survival.js'
+import {createRoom} from '../hop/online/room.mjs'
 import {courses, platformCount, generate} from '../hop/levels.js'
 import {WEAPONS, SHIELD, RESPAWN} from '../hop/arsenal.js'
 import {strike} from '../hop/duel.js'
@@ -209,7 +211,9 @@ game.keys.add('KeyW')
 for (let i = 0; i < hz * 3 && !game.falls; i++) frame()
 game.release()
 assert.equal(game.falls, 1)
-for (let i = 0; i < hz; i++) frame()
+// The death screen holds for a moment before you come back.
+assert.ok(game.delay > 1.5 && !cues.includes('respawn'))
+for (let i = 0; i < 1.7 * hz; i++) frame()
 assert.ok(cues.includes('respawn'))
 assert.equal(game.ground, post)
 assert.deepEqual([game.score, game.coins, game.gems], [score, coins, gems])
@@ -251,7 +255,7 @@ game.load(8,true)
 game.active = true
 game.damage(game.boss)
 game.die(false)
-for(let i=0;i<hz;i++)frame()
+for(let i=0;i<1.7*hz;i++)frame()
 assert.equal(game.boss.hp,game.boss.max)
 assert.equal(game.heart,3)
 assert.equal(game.ground,game.boss.p)
@@ -667,7 +671,7 @@ for(const map of [1,2]){
   const crate=c.items.find(a=>a.cache&&!a.got)
   assert.ok(crate,'weapons crate dropped')
   assert.ok(Math.abs(crate.h-crate.floor)<1e-9&&Math.abs(crate.floor-(block.y+1.05))<1e-6,'crate sits on the block')
-  for(let i=0;i<2*hz&&game.delay;i++)frame()
+  for(let i=0;i<4*hz&&game.delay;i++)frame()
   assert.deepEqual([game.stock.scatter,game.stock.rocket],[0,0])
   game.pos.set(crate.dx,block.y,crate.dz);game.vel.set(0,0,0);frame()
   assert.ok(crate.got,'walking into the crate recovers it')
@@ -742,6 +746,111 @@ for(const map of [1,2]){
   }
   assert.ok(h.rest&&h.grade===3&&h.dropped===3,'beating the boss earns a gold airdrop')
   console.log('Passed spitters, exploders, boss waves and hit direction arrows')
+
+  // Headshots. The line of fire has to cross the head, not just the enlarged
+  // target around it, and a near miss over the top is still only a body hit.
+  const eye={x:0,y:1.95,z:0},at=(x,y,z)=>({x,y,z})
+  const rifleman={kind:'rifleman',soldier:true,x:0,y:0,z:-12},officer={...rifleman,kind:'officer',keeper:true}
+  assert.ok(headshot(rifleman,eye,at(0,1.7,-11)),'level shot at a soldier\'s head')
+  assert.ok(!headshot(rifleman,eye,at(0,1.05,-11)),'chest shot')
+  assert.ok(!headshot(rifleman,eye,at(0,2.7,-11)),'over the helmet')
+  assert.ok(!headshot(rifleman,eye,at(.9,1.7,-11)),'beside the head')
+  assert.ok(!headshot(officer,eye,at(0,1.5,-11)),'an officer is taller')
+  assert.ok(headshot({player:2},eye,at(0,1.8,-11),{x:0,y:0,z:-12}),'another player\'s head')
+  assert.ok(!headshot({kind:'hare',x:0,y:0,z:-12,r:.69},eye,at(0,1.4,-11)),'creatures have no weak spot')
+  // From up on a block, a shot down into the chest is not a headshot.
+  assert.ok(!headshot({kind:'zombie',type:0,x:0,y:0,z:-8},at(0,5.35,0),at(0,1.2,-8)))
+  assert.equal(headPower({kind:'zombie',type:0},1),3)
+  assert.equal(headPower({kind:'zombie',type:5},1),2,'the boss only takes double')
+  assert.equal(headPower({kind:'zombie',type:2},3),5,'never more than 5 from one hit')
+  // In play: one rifle round to the head drops a walker that takes three to the body.
+  c=setup()
+  const aim=(f,y)=>{lookAt(f.x,y,f.z);game.cool=0;game.swap=0;game.ammo=CAPACITY;game.shoot()}
+  const body=place(c,0,1,8,3)
+  cues.length=0;aim(body,1.05)
+  assert.equal(body.hp,2,'a body shot does 1');assert.ok(!cues.includes('headshot'))
+  aim(body,1.68)
+  assert.ok(body.dead,'a headshot does 3');assert.ok(cues.includes('headshot')&&game.headHit>0)
+  const brute=place(c,2,-1,7,8)
+  aim(brute,1.25*1.68)
+  assert.equal(brute.hp,5,'a brute\'s head is higher')
+  console.log('Passed headshots: rifle, line of fire, soldiers, players and the boss')
+
+  // After losing a life the horde gives you four seconds. A walker standing on
+  // the drop point backs off to the edge of the ring and waits, then comes.
+  c=setup()
+  const lurker=place(c,0,1.4,15,2)
+  game.heart=1;game.hurt(5)
+  for(let i=0;i<4*hz&&game.delay;i++)frame()
+  assert.ok(!game.delay&&game.safe>3.9&&cues.includes('respawn'))
+  const gap=()=>Math.hypot(lurker.x-game.pos.x,lurker.z-game.pos.z)
+  for(let i=0;i<3.5*hz;i++)frame()
+  assert.equal(game.heart,3,'nothing bites while protected')
+  assert.ok(gap()>SAFE.radius-.6,'the walker hangs back: '+gap().toFixed(2))
+  for(let i=0;i<4*hz&&game.heart===3;i++)frame()
+  assert.ok(game.heart<3,'once protection ends the walker comes for you')
+  // Firing ends it early.
+  game.heart=1;game.iFrames=0;game.hurt(5)
+  for(let i=0;i<4*hz&&game.delay;i++)frame()
+  assert.ok(game.safe>3)
+  game.cool=0;game.shoot()
+  assert.ok(!game.safe&&game.iFrames<=.3,'shooting ends protection')
+  // The shared simulation: a spitter holds its acid while its target is protected.
+  c=setup()
+  const sniper=place(c,3,1,8,3)
+  for(let i=0;i<3*hz;i++)horde(c,1/hz,[{x:1,y:0,z:16,safe:true}])
+  assert.equal(c.horde.spits.length,0,'no acid at a protected player')
+  horde(c,1,[{x:1,y:0,z:16}])
+  for(let i=0;i<3*hz&&!c.horde.spits.length;i++)horde(c,1/hz,[{x:1,y:0,z:16}])
+  assert.ok(c.horde.spits.length,'acid once protection ends')
+  console.log('Passed zombie respawn protection')
+}
+{
+  // Online the host only honours protection just after a player comes back.
+  let now=Date.now();const clock=Date.now;Date.now=()=>now
+  const frames=[];let lobby
+  const ws={readyState:1,bufferedAmount:0,send(t){const m=JSON.parse(t);if(m.type==='frame')frames.push(m);if(m.type==='room')lobby=m}}
+  const room=createRoom('SAFETESTROOM');room.watch(ws);room.join(ws,{name:'Tester'})
+  room.handle(ws,{type:'select',mode:'zombies',map:1});room.handle(ws,{type:'start'})
+  now+=4000 // past the countdown
+  const move=(extra)=>{now+=50;room.handle(ws,{type:'move',round:lobby.round,pos:[1,0,16],yaw:0,pitch:0,speed:0,aim:0,heart:3,points:0,ground:true,down:false,shield:0,weapon:0,...extra});room.tick()}
+  const safe=()=>frames.at(-1).racers[0].safe
+  move({safe:true});assert.equal(safe(),false,'no protection without a respawn')
+  room.handle(ws,{type:'lost',round:lobby.round,fall:false,lives:2});now+=900
+  move({down:true,safe:false});move({safe:true})
+  assert.equal(safe(),true,'protection right after coming back')
+  now+=SAFE.time*1000+1600;move({safe:true})
+  assert.equal(safe(),false,'and only for a few seconds')
+  Date.now=clock
+  console.log('Passed host checks on respawn protection')
+}
+{
+  // Sprint: double-tap W and hold it. Stamina runs out and you are winded
+  // until it partly refills. One slow tap after another does not sprint.
+  game.load(0,false,'zombies',1,1,{map:1});game.active=true
+  const h=game.course.horde;h.left=0;h.wait=1e9;h.rest=false;h.wave=1
+  game.iFrames=1e9
+  const go=()=>{game.pos.set(1,0,20);game.vel.set(0,0,0);game.yaw=0}
+  const speed=()=>Math.hypot(game.vel.x,game.vel.z)
+  const hold=s=>{for(let i=0;i<s*hz;i++)frame()}
+  go();game.keys.add('KeyW');game.press('KeyW');hold(.5);game.press('KeyW');hold(.5)
+  assert.ok(!game.dashing&&Math.abs(speed()-7.25)<.05,'slow taps walk')
+  game.keys.delete('KeyW');game.dashing=false;hold(.2)
+  go();game.keys.add('KeyW');game.press('KeyW');hold(.1);game.press('KeyW');hold(.5)
+  assert.ok(game.dashing&&Math.abs(speed()-9.85)<.05,'a double tap sprints')
+  assert.ok(Math.abs(game.stamina-(1-.5/STAMINA.time))<.02)
+  for(let i=0;i<5*hz&&!game.winded;i++){if(game.pos.z<-20)game.pos.z=20;frame()}
+  assert.ok(game.winded&&!game.dashing&&!game.stamina&&cues.includes('winded'),'stamina runs out')
+  go();game.press('KeyW');hold(.05);game.press('KeyW');game.keys.add('ShiftLeft');hold(.4)
+  assert.ok(Math.abs(speed()-7.25)<.05,'winded: no sprint, even with Shift')
+  game.keys.clear();game.dashing=false;hold(STAMINA.delay+STAMINA.winded*STAMINA.refill+.1)
+  assert.ok(game.stamina>=STAMINA.winded)
+  go();game.keys.add('ShiftLeft');game.keys.add('KeyW');hold(.4)
+  assert.ok(!game.winded&&Math.abs(speed()-9.85)<.05,'Shift sprints again after a rest')
+  game.keys.clear();hold(STAMINA.delay+STAMINA.refill)
+  assert.equal(game.stamina,1,'a full rest refills it')
+  game.release()
+  console.log('Passed double-tap sprint and stamina')
 }
 console.log('Passed recurring patrols, ground combat, waves, resupply, pursuit and three-life survival')
 

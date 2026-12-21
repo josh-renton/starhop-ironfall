@@ -18,7 +18,7 @@ Follow the gold marker on your minimap to eliminate the officer in each sector. 
 
 ### Zombies and ground combat
 
-Pick **Zombies** on the title screen or in a multiplayer room. Walkers, runners and armored brutes hunt the nearest survivor and climb onto any block you stand on. From wave 2, spitters stop at range and lob acid. From wave 3, exploders swell up and burst when they reach you; shoot one in a crowd and the blast tears through the zombies around it. Every fifth wave is a boss wave: an Abomination with a ground slam you can jump over, and half the usual escort. Waves grow larger, faster and tougher over time. Each kill returns three rifle rounds. Hearts and ammo are not refilled between waves. Fast, clean waves can earn a parachute airdrop, and beating a boss always earns a gold one. Red arrows at the edge of the screen point to whatever just hurt you. In a multiplayer room, a player who runs out of lives watches a teammate until the last one falls. Your best wave on each map is saved, solo and team separately.
+Pick **Zombies** on the title screen or in a multiplayer room. Walkers, runners and armored brutes hunt the nearest survivor and climb onto any block you stand on. From wave 2, spitters stop at range and lob acid. From wave 3, exploders swell up and burst when they reach you; shoot one in a crowd and the blast tears through the zombies around it. Every fifth wave is a boss wave: an Abomination with a ground slam you can jump over, and half the usual escort. Waves grow larger, faster and tougher over time. Each kill returns three rifle rounds. Hearts and ammo are not refilled between waves. Fast, clean waves can earn a parachute airdrop, and beating a boss always earns a gold one. Red arrows at the edge of the screen point to whatever just hurt you. After you lose a life you come back protected for 4 seconds: nothing can hurt you and the horde hangs back at least 6.5 m away. Firing ends the protection early. In a multiplayer room, a player who runs out of lives watches a teammate until the last one falls. Your best wave on each map is saved, solo and team separately.
 
 Everyone has three lives. The team survives until the last player falls. The game saves your best solo wave for each map in this browser. Multiplayer results show the team total and individual kills.
 
@@ -27,7 +27,7 @@ Both **Freight Yard** and **Cold Relay** are available in Zombies and Battle. Th
 | Control | Action |
 | --- | --- |
 | WASD and mouse | Move and look |
-| Shift | Sprint forward |
+| W twice (or hold Shift) | Sprint forward while W stays down. Sprinting uses stamina: a full bar lasts 4.5 seconds and refills in 5.5 once you stop. Empty it and you are winded until it is back to 30% |
 | Space | Jump, then press again in the air for a double jump |
 | Left click or F | Fire. Hold for automatic fire |
 | Right click or C | Hold to aim through the sight |
@@ -38,12 +38,14 @@ Both **Freight Yard** and **Cold Relay** are available in Zombies and Battle. Th
 | M | Mute or unmute everything |
 | Esc or P | Pause: music and effects volume, look speed, controls, courses, or back to the main menu |
 
-If the browser leaves your pointer free, drag to look or use the arrow keys. On a touch screen, move with the left stick, swipe to look and tap the arrows to jump. Hold the trigger button to fire and drag on it to adjust your aim. The sight button toggles zoom.
+If the browser leaves your pointer free, drag to look or use the arrow keys. On a touch screen, move with the left stick (double-tap it and push forward to sprint), swipe to look and tap the arrows to jump. Hold the trigger button to fire and drag on it to adjust your aim. The sight button toggles zoom.
 
 ![Aiming down the sight](../previews/Starhop-Aim.jpg)
 
 - Time your second jump near the top of the first. Run across the centre of a red spring for an automatic boost.
 - Shoot a supply crate or bump it from below for three scrap and a heart.
+- Losing a life shows a death screen: what got you, lives left and a countdown. You come back after 1.6 seconds on the courses and 3 in Battle and Zombies.
+- Aim for the head. A headshot does three times the damage of a body shot (twice against the Abomination), up to 5 per hit, and scores half again for the kill. It counts for the Service Rifle, each Breacher pellet and the Arc Lance against zombies, soldiers and other players. In Battle a rifle headshot takes two hearts instead of one. Creatures and bosses on the courses have no weak spot.
 - Stomp or shoot enemies, and shoot down incoming projectiles. Chain three kills within 4.25 seconds of each other for six seconds of Adrenaline: rapid fire without reloading.
 - Shoot bullseyes to open barriers. Timed traps flash before attacking. Cross on green. Orange floor tiles collapse after about a second, so jump again quickly.
 - Watch for the boss's next attack below the health bar. Leap over expanding rings, leave marked impact zones and shoot down homing mines. Shatter the blue crystals to break a shield.
@@ -111,7 +113,7 @@ Ironfall is served from one public site. Playing with others, or by yourself on 
 4. The host picks **Co-op**, **Race**, **Battle** or **Zombies**, the course, and whether rivals can hit each other in a race. Co-op, Race and Zombies can start with just the host, so a room works solo too. Battle needs at least two players.
 5. Up to four players fit in a room, in every mode. People can join in the lobby or between rounds, not during one.
 
-In Co-op, link the gate pads, heal each other and take turns breaking boss shields, and everyone must finish. Alone, one pad opens the gate and you break every shield yourself. Clearing a course moves the squad to the next one, raises the threat tier and keeps everyone's loadout. In a Race, the first soldier through the checkered gate wins and everyone else has 30 seconds. In Battle, two to four soldiers fight free-for-all in the selected arena from separate spawns, and the last one standing wins. Everyone in a room shares the map, enemies, bonus blocks, switches, pickups and boss. Boss health scales with the number of players.
+In Co-op, link the gate pads, heal each other and take turns breaking boss shields, and everyone must finish. Alone, one pad opens the gate and you break every shield yourself. Clearing a course moves the squad to the next one, raises the threat tier and keeps everyone's loadout. In a Race, the first soldier through the checkered gate wins and everyone else has 30 seconds. In Battle, two to four soldiers fight free-for-all in the selected arena from separate spawns, and the last one standing wins. A soldier knocked out of Battle watches the ones still fighting. When a round ends, everyone still in the game sees the result for a few seconds (Victory, who won, Mission failed, Overrun) before the room screen. Reaching the co-op extraction or the race finish shows a banner first too. Everyone in a room shares the map, enemies, bonus blocks, switches, pickups and boss. Boss health scales with the number of players.
 
 Refreshing the page during a game rejoins the same seat within nine seconds. A room closes when its last player leaves, and its link stops working. The campaign and Boss Rush on the start screen still run entirely in the browser, with progress saved on the device.
 

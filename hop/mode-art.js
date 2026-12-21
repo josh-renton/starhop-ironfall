@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {piece,sparkle,toy} from './toys.js'
 import {padX,padZ} from './rules.js'
+import {ZOMBIE_SCALE} from './survival.js'
 
 const dark=0x172044,gold=0xffd22b,cyan=0x00efff,pink=0xff3085,white=0xfffbda
 const half=Math.PI/2
@@ -169,7 +170,7 @@ export function buildField(scene,c){
 
 // Ragged uniforms, luminous eyes and outstretched arms. Feet pivot at the hip.
 // Six kinds of dead: walker, runner, brute, spitter, exploder and the Abomination boss.
-export const ZOMBIE_SCALE=[1,.9,1.25,.95,1.15,2.1]
+export {ZOMBIE_SCALE}
 const SKIN=[0x819c6b,0x98b6a6,0x7d8970,0xa3ad5c,0x8f8a62,0x6f7a5e]
 const COAT=[0x465741,0x9d3c27,0x313c47,0x4f5228,0x5a3a22,0x3a1714]
 const EYES=[0xffd029,0xff4126,0xffd029,0x9cff3a,0xff9a1a,0xff2a12]

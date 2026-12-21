@@ -1,4 +1,4 @@
-import {MODES,VERSION,obstructed} from '../rules.js'
+import {MODES,VERSION,obstructed,OUT_HOLD} from '../rules.js'
 import {Vector3,Mesh,SphereGeometry,MeshPhongMaterial} from 'three'
 import {createRacer} from '../racer.js'
 import {blocked,solidHit} from '../solids.js'
@@ -37,12 +37,17 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
   // The lobby is a screen of its own. Closing it disconnects and returns to solo.
   let opened=false,wanted=null,notice=''
   const runners=[],labelPoint=new Vector3()
-  // Out of lives in team Zombies, you watch a teammate who is still fighting.
+  // Out of lives in team Zombies or Battle, you watch someone still fighting.
   let watch=null,watchYaw=0
+  // A banner holds the game on screen when your run or the round ends, instead
+  // of cutting straight to the lobby. resultShown marks the round's own result.
+  let resultShown=false
+  const END_HOLD=4000,FINISH_HOLD=2800
   const chase=new Vector3(),look=new Vector3(),toCam=new Vector3()
   const app={inLobby:false,racing:false,tick,finish,leave,exit:()=>close(),returnToLobby,pauseMenu,open,
     get opened(){return opened},
     get watching(){return watch!==null},
+    get ended(){return !$('roundEnd').hidden},
     nextWatch(step=1){
       const team=fighters()
       if(!team.length)return
@@ -70,9 +75,9 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
   }
   const player=id=>room.players.find(p=>p.id===id)
   const fighters=()=>room.players.filter(p=>p.id!==me&&p.connected&&p.lives>0)
-  // Start or stop watching. Only team Zombies keeps a fallen player in the game.
+  // Start or stop watching. Team Zombies and Battle keep a fallen player in the game.
   function spectate(on){
-    const team=on&&room.mode==='zombies'?fighters():[]
+    const team=on&&(room.mode==='zombies'||room.mode==='battle')?fighters():[]
     if(team.length&&!team.some(p=>p.id===watch))watch=team[0].id
     if(!team.length)watch=null
     view.spectating=watch!==null
@@ -101,8 +106,49 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       runners.push({player:id,body,guard,pos:body.position,label,shot:0,data:null})
     }
   }
+  function announce([kicker,title,info,lost],hold){
+    text('endKicker',kicker);text('endTitle',title);text('endInfo',info)
+    $('roundEnd').classList.toggle('lost',!!lost);$('roundEnd').hidden=false
+    document.body.classList.add('ended')
+    showAt=performance.now()+hold
+  }
+  function clearBanner(){
+    $('roundEnd').hidden=true;document.body.classList.remove('ended');resultShown=false
+  }
+  // What the round's result means for you.
+  function verdict(m){
+    const r=m.result||{},mine=player(me),winner=player(r.winner)
+    if(m.mode==='battle'){
+      if(r.winner===me)return ['Battle','Victory','Last soldier standing',false]
+      return ['Battle',winner?nameOf(winner)+' wins':'Draw',mine?.lives?'':'You were eliminated',true]
+    }
+    if(m.mode==='zombies')return ['Zombies','Overrun','Wave '+r.wave+'   ·   '+r.kills+' team kills',true]
+    if(m.mode==='coop'){
+      if(r.win)return ['Co-op',m.course===courses.length-1?'District secured':'Sector clear','Everyone made it out',false]
+      const who=player(r.failed)
+      return ['Co-op','Mission failed',who?(who.id===me?'You ran out of lives':nameOf(who)+' ran out of lives'):'A teammate left the game',true]
+    }
+    if(r.winner===me)return ['Race','You win',mine?.finish!=null?timeText(mine.finish):'',false]
+    return ['Race',winner?nameOf(winner)+' wins':'Time up',mine?.finish!=null?'Your time  ·  '+timeText(mine.finish):'',true]
+  }
+  // After your own run ends, before the round does. Out of lives holds the death
+  // screen for a moment; then a Battle or Zombies player watches the others and
+  // anyone else heads to the lobby. Reaching the finish shows a banner first.
+  function settle(){
+    const mine=player(me)
+    if(!mine||room.phase!=='racing'||resultShown||app.inLobby)return
+    if(!mine.lives&&g.out&&g.time-(g.downAt??-99)<OUT_HOLD)return
+    if(!mine.lives&&watch===null&&g.out&&spectate(true)){showAt=0;return}
+    if(watch!==null){if(!spectate(true)&&!showAt)showAt=performance.now()+630;return}
+    if(showAt)return
+    if(mine.finish!==null){
+      sound.play('checkpoint')
+      announce(room.mode==='coop'?['Co-op','Extracted','Waiting for the rest of your team',false]:
+        ['Race','Finished','Your time  ·  '+timeText(mine.finish),false],FINISH_HOLD)
+    }else if(!mine.lives)showAt=performance.now()+300
+  }
   function showLobby(){
-    spectate(false)
+    spectate(false);clearBanner()
     if(!opened||(app.inLobby&&view.overview))return
     app.inLobby=true;app.racing=false;g.net=null
     closeMenu();release();unlockMouse()
@@ -222,7 +268,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     const p=player(me)
     app.racing=true;app.inLobby=false;view.overview=false
     lastCount=null;prevRank='';showAt=0;lastFrames=[];healUntil=0
-    current=m.round
+    current=m.round;clearBanner()
     $('lobby').hidden=true;$('raceDisplay').hidden=false
     // A co-op team that cleared the last course brings its weapons along.
     const carry=m.mode==='coop'&&kit&&m.round===kit.round+1&&m.tier===kit.tier+1?kit:null
@@ -287,15 +333,22 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
       for(const [i,used] of m.used.entries()){
         const b=g.course.blocks[i];if(used)b[b.prize?'used':'gone']=true
       }
-      // A fallen Zombies player watches the rest of the team until the last one falls.
-      if(!mine.lives&&watch===null&&g.out&&spectate(true))showAt=0
-      else if(watch!==null&&!spectate(true)&&!showAt)showAt=performance.now()+630
-      if((mine.finish!==null||!mine.lives)&&!showAt&&watch===null)showAt=performance.now()+630
+      settle()
       if(app.inLobby)paintRoom()
     }else{
       if(m.phase==='results'&&m.mode==='coop'&&m.result?.win&&g.coop&&g.won&&!kit)
         kit={round:m.round,tier:m.tier,...g.loadout()}
       if(m.phase==='lobby')kit=null
+      // Still in the game when the round ends: show who won before the lobby.
+      if(m.phase==='results'&&app.racing&&!app.inLobby){
+        if(!resultShown){
+          const v=verdict(m)
+          spectate(false);release();g.active=false
+          announce(v,END_HOLD);resultShown=true
+          sound.play(v[3]?'defeat':'clear')
+        }
+        return
+      }
       current=null;showAt=0
       showLobby()
       if(m.course!==g.index||g.won||g.out||g.mode!=='solo'||g.pos.z!==0||!runners.length){
@@ -333,7 +386,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
             if(m.absorbed){g.shieldFlash=1;sound.play('shieldHit')}
             else{
               g.heart=m.heart;g.hurtFlash=1
-              if(g.heart===0)g.die(false,true)
+              if(g.heart===0){g.cause='Killed by '+nameOf(player(m.id));g.die(false,true)}
               else sound.play('hurt')
             }
           }else g.hurt()
@@ -411,7 +464,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     if(!app.racing||!online||ws.bufferedAmount>10000)return
     send('move',{pos:g.pos.toArray().map(round),yaw:round(g.yaw),pitch:round(g.pitch-g.tilt),
       ground:!!g.ground,speed:round(Math.min(1,Math.hypot(g.vel.x,g.vel.z)/7.25)),
-      aim:round(g.aim),heart:g.heart,points:g.score,down:g.delay>0,shield:g.shield,weapon:g.weapon})
+      aim:round(g.aim),heart:g.heart,points:g.score,down:g.delay>0,shield:g.shield,weapon:g.weapon,safe:g.safe>0})
   }
   function finish(){
     report();send('finish')
@@ -456,10 +509,12 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
   function tick(){
     if(!app.racing)return
     if(showAt&&performance.now()>showAt){
+      if(resultShown)current=null
       showLobby();paintRoom();return
     }
+    settle()
     const t=(serverNow()-room.start)*.001
-    g.active=t>=0&&online&&!g.out&&!g.won
+    g.active=t>=0&&online&&!g.out&&!g.won&&!resultShown
     g.time=Math.max(.001,4+t)
     g.elapsed=Math.max(0,t)
     if(!g.active){g.jumpBuffer=0;g.fireBuffer=false}

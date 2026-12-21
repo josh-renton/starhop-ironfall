@@ -2,12 +2,12 @@
 // Every room is private for now: the only way in is its invite link.
 // The server routes each socket's messages to the room it joined or is viewing.
 import {randomBytes} from 'node:crypto'
-import {LIVES,MODES,SIDES,spawnPoint,onPad} from '../rules.js'
+import {LIVES,MODES,SIDES,spawnPoint,onPad,downTime} from '../rules.js'
 import {SHIELD,RESPAWN,WEAPONS} from '../arsenal.js'
 import {platforms} from '../obstacles.js'
 import {reinforce,creaturePose} from '../creatures.js'
 import {blocked} from '../solids.js'
-import {arenas,advance,deployment,swarmFrame,cache,detonate} from '../survival.js'
+import {arenas,advance,deployment,swarmFrame,cache,detonate,SAFE} from '../survival.js'
 import {strike,bossPose} from '../duel.js'
 import {generate,courses,newSeed} from '../levels.js'
 
@@ -139,7 +139,7 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
   }
   function lose(p,now){
     p.lives--;p.state.heart=0;p.state.down=true;p.state.shield=0
-    p.ready=now+(mode==='battle'?1050:800)
+    p.ready=now+downTime(mode)*1000
     p.tagUntil=p.ready+(mode==='battle'?1700:1300)
     endCheck();emit()
   }
@@ -192,7 +192,11 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
       }else if(world.flat&&(Math.abs(pos[0])>24||Math.abs(pos[2])>29))return
       if(world.gates.some(g=>(g.guard.hp>0||(coop&&!g.linked))&&pos[2]<g.p.z-2.15))return
       p.lastMove=now
-      p.state={pos,yaw:yaw%6.28318530718,pitch:Math.max(-1.5,Math.min(1.5,pitch)),
+      // Zombies: a player who has just come back may ask the horde to hang back,
+      // but only for a few seconds after they reappear.
+      if(state.down&&!m.down)p.upAt=now
+      const safe=!!(world.horde&&m.safe&&!m.down&&now-(p.upAt??-Infinity)<SAFE.time*1000+1500)
+      p.state={pos,safe,yaw:yaw%6.28318530718,pitch:Math.max(-1.5,Math.min(1.5,pitch)),
         speed:Math.min(1,Math.abs(speed)),ground:!!m.ground,aim:Math.min(1,Math.abs(aim)),
         heart:battle?(state.heart||3):Math.min(3,Math.max(0,Math.round(heart))),points:Math.round(Math.min(999999,Math.abs(points))),down:!!m.down,
         // In battle the host owns shields. Elsewhere they only decorate teammates.
@@ -295,7 +299,7 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
     const now=Date.now()
     checkPads(now)
     if(now>lastTick&&!world.battle){
-      const team=live().filter(p=>p.lives&&!p.state.down&&p.finish===null).map(p=>vector(p.state.pos))
+      const team=live().filter(p=>p.lives&&!p.state.down&&p.finish===null).map(p=>({...vector(p.state.pos),safe:p.state.safe}))
       if(world.horde)advance(world,Math.min(.12,(now-lastTick)/1000),team)
       else{
         // Match the moving platforms and timed shutters seen by the clients.

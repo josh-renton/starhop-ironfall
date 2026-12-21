@@ -1,8 +1,14 @@
 // Shared by the simulation and the Wi-Fi host.
 import {stockArena} from './arsenal.js'
 export const LIVES=3
+// Seconds between losing a life and coming back: long enough to see what got
+// you and get ready. Courses keep it short because falls are common there.
+export const DOWN_TIME={battle:3,zombies:3,course:1.6}
+export const downTime=mode=>DOWN_TIME[mode]??DOWN_TIME.course
+// How long the last life lost stays on screen before the game moves on.
+export const OUT_HOLD=2.4
 export const MODES={coop:'Co-op',race:'Race',battle:'Battle',zombies:'Zombies'}
-export const VERSION=14
+export const VERSION=15
 export const arenaTheme=7
 export const padX=1.78,padZ=.65,padRadius=1.15
 export function onPad(pos,p,side){

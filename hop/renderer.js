@@ -197,6 +197,11 @@ export class Screen {
     const speed=Math.min(1,Math.hypot(vel.x,vel.z)/7.3)
     cam.position.copy(pos);cam.position.y+=1.95+(ground?.028*Math.sin(walk*2)*speed:0)-.087*land*Math.sin(land*Math.PI)
     cam.rotation.set(pitch-game.tilt+.013*shot*shot,yaw,0,'YXZ')
+    // Losing a life: the view drops to the floor and rolls onto its side.
+    if((game.delay>0||game.out)&&!game.downFall&&!this.spectating&&!this.overview){
+      const k=1-(1-Math.min(1,Math.max(0,(time-(game.downAt??-99))/.6)))**3
+      cam.position.y-=1.45*k;cam.rotation.z+=.52*k;cam.rotation.x+=.1*k
+    }
     // Blasts nearby shake the view.
     if(this.shake>0){
       const k=this.shake*this.shake*.12
@@ -342,7 +347,7 @@ export class Screen {
     if(n){
       this.fragments.instanceMatrix.needsUpdate=true;this.fragments.instanceColor.needsUpdate=true
     }
-    this.hand.update({bash:game.bash||0,weapon:game.shown||0,swap:game.swap||0,aim:game.aim,sprint:game.sprint,reload:game.shown?0:game.reload,time,dt,aspect:cam.aspect,speed,grounded:!!ground,vy:vel.y,shot,land,walk,visible:!won&&!this.overview&&!this.spectating})
+    this.hand.update({bash:game.bash||0,weapon:game.shown||0,swap:game.swap||0,aim:game.aim,sprint:game.sprint,reload:game.shown?0:game.reload,time,dt,aspect:cam.aspect,speed,grounded:!!ground,vy:vel.y,shot,land,walk,visible:!won&&!this.overview&&!this.spectating&&!(game.delay>0||game.out)})
     this.r.info.reset()
     this.r.setRenderTarget(this.target)
     this.r.clear();this.r.render(this.scene,cam);this.r.clearDepth();this.r.render(this.hand.scene,this.hand.camera)

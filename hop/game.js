@@ -1,9 +1,9 @@
 import {Vector3,Ray,Sphere,Euler,MathUtils} from 'three'
 import {solidHit,blocked} from './solids.js'
-import {advance,deployment,cache,unpackStock,CRATES,GRADES,ZOMBIES,BOSS,bossWave,detonate,ageOf,SPIT,BLAST} from './survival.js'
+import {advance,deployment,cache,unpackStock,CRATES,GRADES,ZOMBIES,ZOMBIE_SCALE,BOSS,bossWave,detonate,ageOf,SPIT,BLAST,SAFE} from './survival.js'
 import {creaturePose,creatureAttack,reinforce} from './creatures.js'
 import {HORROR} from './sound.js'
-import {LIVES,spawnPoint} from './rules.js'
+import {LIVES,spawnPoint,downTime} from './rules.js'
 // Hearts lost to a zombie bite, by type. Exploders don't bite: they burst.
 const BITE=ZOMBIES.map(z=>z.bite)
 import {generate,courses} from './levels.js'
@@ -27,6 +27,42 @@ export const RESERVE=36,RESERVE_MAX=72
 export const SCRAP_ROUNDS=1,SCRAP_EVERY=5,GEM_ROUNDS=6,CRATE_ROUNDS=9
 // With nothing left to shoot, the fire button swings the rifle butt instead.
 export const PUNCH={range:2.7,power:2,cool:.48}
+// Who or what took your last heart, for the death screen.
+function killer(from){
+  const name=from?.spec?.name??from?.name
+  if(!name)return null
+  return 'Killed by '+(from.spec?name:(/^[AEIOU]/.test(name)?'an ':'a ')+name)
+}
+// Headshots triple a round's damage, up to the most one hit can do. The
+// Abomination's thick skull only doubles it. Rockets and fists don't count.
+export const HEADSHOT={times:3,boss:2,most:5}
+// Where the head starts above the feet, for anything that has one: the dead,
+// soldiers on the ground missions and other players. Creatures and bosses don't.
+export function headFrom(f){
+  if(f?.kind==='zombie')return 1.38*ZOMBIE_SCALE[f.type]
+  if(f?.soldier)return 1.42*(f.kind==='gunner'||f.keeper?1.12:1)
+  if(f?.player!=null)return 1.42
+  return null
+}
+// A shot is a headshot when its line passes the target's upright axis at head
+// height and close to the middle. Aim assistance can still land a body hit
+// on a near miss, but never a headshot.
+export function headshot(f,from,to,base=f){
+  const low=headFrom(f)
+  if(low==null)return false
+  const scale=low/1.4,y0=base.y||0
+  const dx=to.x-from.x,dy=to.y-from.y,dz=to.z-from.z,flat=dx*dx+dz*dz
+  if(flat<1e-6)return to.y-y0>=low
+  const t=((base.x-from.x)*dx+(base.z-from.z)*dz)/flat
+  const y=from.y+dy*t-y0,miss=Math.hypot(from.x+dx*t-base.x,from.z+dz*t-base.z)
+  const range=Math.hypot(base.x-from.x,base.z-from.z)
+  return y>=low&&y<=low+.78*scale&&miss<.36*scale+Math.min(.22,.008*range)
+}
+export const headPower=(f,power)=>Math.min(HEADSHOT.most,power*(f.type===BOSS&&f.kind==='zombie'?HEADSHOT.boss:HEADSHOT.times))
+// Sprinting: double-tap W (or hold Shift) while moving forward. Stamina runs
+// out after a few seconds and comes back once you stop running for a moment.
+// Run it dry and you are winded until it has partly refilled.
+export const STAMINA={time:4.5,refill:5.5,delay:.8,winded:.3,tap:.3}
 // A dry rifle in a live boss fight gets a magazine dropped in every few seconds.
 export const DROP=8
 export class Game {
@@ -42,7 +78,7 @@ export class Game {
     this.zombies=mode==="zombies";this.wave=1;this.drop=0;this.graded=false
     // Where recent hits came from, acid in flight, and the horde attacks already handled.
     this.threats=[];this.spits=[];this.seen=new Set();this.bossUp=false
-    this.lives=LIVES;this.out=false
+    this.lives=LIVES;this.out=false;this.downAt=-99;this.downFall=false
     this.seed=this.battle?0:run.seed||0;this.tier=this.battle?0:run.tier||0
     this.heat=index+.4*this.tier
     this.index=index;this.course=generate(index,players,mode,{seed:this.seed,tier:this.tier,map:run.map})
@@ -82,7 +118,7 @@ export class Game {
   }
   rounds(n){this.reserve=Math.min(RESERVE_MAX,this.reserve+n);this.dry=false}
   release(){
-    this.down={};this.keys.clear();this.stick.x=this.stick.y=0
+    this.down={};this.keys.clear();this.stick.x=this.stick.y=0;this.dashing=false
     this.jumpBuffer=0;this.fireBuffer=false
   }
   reset(){
@@ -104,6 +140,7 @@ export class Game {
     this.iceTime=0;this.heart=3;this.ammo=CAPACITY;this.reserve=RESERVE;this.dry=false;this.bash=0;this.rush=0;this.spare=true;this.cool=0
     this.chain=0;this.chainTimer=0;this.squish=0;this.delay=0;this.iFrames=1.3;this.grab=0;this.spawned=this.time
     this.aim=this.sprint=this.reload=this.walk=this.tilt=this.hit=this.hurtFlash=this.land=this.shot=0
+    this.cause=null;this.headHit=0;this.stamina=1;this.winded=false;this.dashing=false;this.rested=0;this.safe=0
     this.shots=[];this.coyote=.12;this.jumpBuffer=0;this.fireBuffer=false;this.tap=null
     // Losing a life costs the shield and special weapons. Their pickups return.
     this.weapon=this.shown=this.last=0;this.swap=0;this.shield=0;this.shieldFlash=0;this.rockets=[]
@@ -192,12 +229,14 @@ export class Game {
     this.heart=0;this.lives=Math.max(0,this.lives-1)
     this.falls++;this.sound.play(fall?'fall':'hurt')
     this.hurtFlash=1;this.release()
+    // The death screen reads these: when it happened and what did it.
+    this.downAt=this.time;this.downFall=fall
+    if(fall)this.cause='Off the edge'
     if(!this.lives){
       this.out=true;this.active=false;this.sound.setBoss?.(0)
       this.event('over');return
     }
-    this.delay=this.battle?1.05:.8
-    this.event('notice',(fall?'Off the edge!':'Down!')+'  ·  '+this.lives+(this.lives===1?' life left':' lives left'),this.delay)
+    this.delay=downTime(this.mode)
   }
   // Armor soaks up one whole hit, however hard it is.
   // from: where the hit came from, for the red arrow on screen.
@@ -210,7 +249,7 @@ export class Game {
       return false
     }
     this.iFrames=grace;this.hurtFlash=1;this.chainTimer=0
-    if((this.heart-=amount)<=0)this.die(false)
+    if((this.heart-=amount)<=0){this.cause=killer(from);this.die(false)}
     else this.sound.play('hurt')
     return true
   }
@@ -300,9 +339,10 @@ export class Game {
     }
     if(this.chainTimer<=0)this.chain=0
     this.chain=Math.min(5,this.chain+1);this.chainTimer=4.25
-    const pts=f===this.boss?1500:(stomp?150:100)*this.chain
+    const head=!stomp&&!!f.head&&f.head.generation===f.generation&&this.time-f.head.at<1.5
+    const pts=f===this.boss?1500:Math.round((stomp?150:100)*this.chain*(head?1.5:1))
     this.score+=pts
-    this.event('points','+'+pts+(stomp?'  STOMP':this.chain>1?'  ×'+this.chain:''))
+    this.event('points','+'+pts+(stomp?'  STOMP':(head?'  HEADSHOT':'')+(this.chain>1?'  ×'+this.chain:'')))
     this.sound.play(this.zombies?'splatter':stomp?'stomp':'pop')
     if(f===this.boss)this.view.spray(f.x,f.y+f.r,f.z,96,undefined,1.6)
     this.wound(f,true)
@@ -377,6 +417,14 @@ export class Game {
     }
     return hits.sort((a,b)=>a.d-b.d)
   }
+  // Did this shot take a target in the head? If so it rings out at once, before
+  // the host confirms the hit, and the kill that follows is scored as one.
+  aimedHead(t,from,to){
+    if(!t||!headshot(t,from,to,t.player!=null?t.pos:t))return false
+    if(t.kind)t.head={at:this.time,generation:t.generation}
+    this.headHit=1;this.sound.play('headshot')
+    return true
+  }
   popShot(shot,at){
     shot.dead=true;this.sound.play('hit');this.hit=.135;this.popped=false
     this.view.spray(at.x,at.y,at.z,9,pink,.6)
@@ -398,6 +446,7 @@ export class Game {
   }
   shoot(){
     if(this.out||this.cool>0||this.delay||this.won||this.swap>.3)return
+    this.unprotect()
     const w=WEAPONS[this.weapon]
     if(!this.weapon){
       if(this.reload)return
@@ -434,11 +483,12 @@ export class Game {
     if(w.id==='lance')return this.lance(from,barrel,w)
     const [first]=this.trace(from,dir,w.range),target=first?.t
     const to=ray.at(first?.d??w.range,new V())
+    const head=this.aimedHead(target,from,to)
     this.view.pulse(barrel,to)
-    this.net?.blast(from,to,target?.player,1,'bubble')
+    this.net?.blast(from,to,target?.player,head?2:1,'bubble')
     if(target?.player!=null)return
     if(target?.orb!=null)this.damage(this.boss,false,null,target.orb)
-    else if(target?.kind){this.mark(target,to,from);this.damage(target)}
+    else if(target?.kind){this.mark(target,to,from);this.damage(target,false,null,-1,head?headPower(target,1):1)}
     else if(target?.pos)this.popShot(target,to)
     else if(target)this.bonus(target)
     else if(first)this.view.spray(to.x,to.y,to.z,5,cyan,.37)
@@ -464,7 +514,7 @@ export class Game {
   }
   scatter(from,barrel,w){
     const tally=new Map(),blocks=new Set()
-    let orb=null,player=null,onPlayer=0
+    let orb=null,player=null,onPlayer=0,heads=0
     const centre=new V(),pellet=new V()
     for(let i=0;i<w.pellets;i++){
       // One pellet down the sight line, the rest in a jittered ring around it.
@@ -477,11 +527,17 @@ export class Game {
       this.view.pulse(barrel,to,'scatter')
       if(t?.player!=null){player=t;onPlayer++}
       else if(t?.orb!=null)orb??=t.orb
-      else if(t?.kind){if(!tally.has(t))this.mark(t,to,from);tally.set(t,(tally.get(t)||0)+w.power)}
+      else if(t?.kind){
+        if(!tally.has(t))this.mark(t,to,from)
+        const head=headshot(t,from,to)
+        if(head){heads++;t.head={at:this.time,generation:t.generation}}
+        tally.set(t,(tally.get(t)||0)+(head?headPower(t,w.power):w.power))
+      }
       else if(t?.pos){if(!t.dead)this.popShot(t,to)}
       else if(t)blocks.add(t)
       else if(first)this.view.spray(to.x,to.y,to.z,2,tints.scatter,.3)
     }
+    if(heads){this.headHit=1;this.sound.play('headshot')}
     for(const [f,n] of tally)this.damage(f,false,null,-1,Math.min(w.cap,n))
     if(orb!=null)this.damage(this.boss,false,null,orb)
     for(const b of blocks)this.bonus(b)
@@ -492,9 +548,12 @@ export class Game {
     for(const {t,d} of this.trace(from,dir,w.range)){
       const at=ray.at(d,new V())
       if(t===null){end=d;break}
-      if(t.player!=null){player=t;end=d;break}
+      if(t.player!=null){player=t;end=d;this.aimedHead(t,from,at);break}
       if(t.orb!=null){if(!orb){orb=true;this.damage(this.boss,false,null,t.orb)}}
-      else if(t.kind){this.mark(t,at,from);this.damage(t,false,null,-1,w.power,true)}
+      else if(t.kind){
+        const head=this.aimedHead(t,from,at)
+        this.mark(t,at,from);this.damage(t,false,null,-1,head?headPower(t,w.power):w.power,true)
+      }
       else if(t.pos)this.popShot(t,at)
       else{this.bonus(t);end=d;break}
     }
@@ -553,7 +612,7 @@ export class Game {
   }
   survival(dt){
     const c=this.course,h=c.horde
-    if(!this.net)advance(c,dt,[this.pos])
+    if(!this.net)advance(c,dt,[{x:this.pos.x,y:this.pos.y,z:this.pos.z,safe:this.safe>0}])
     // No free refills between waves: supplies only come in airdrops.
     if(this.wave!==h.wave){
       this.wave=h.wave;this.sound.play('checkpoint');this.graded=false
@@ -732,6 +791,21 @@ export class Game {
     this.nudge.x+=dx*(radius-gap);this.nudge.z+=dz*(radius-gap)
     return true
   }
+  // Two quick taps of W start a sprint that lasts while W stays down.
+  press(code){
+    if(code!=='KeyW')return
+    if(this.time-(this.tapW??-9)<STAMINA.tap)this.dashing=true
+    this.tapW=this.time
+  }
+  // Zombies: a fresh life gets a few seconds to look around. Firing ends it.
+  protect(){
+    this.safe=SAFE.time;this.iFrames=SAFE.time
+    this.event('notice','Get your bearings  ·  the horde holds back',1.8)
+  }
+  unprotect(){
+    if(this.safe<=0)return
+    this.safe=0;this.iFrames=Math.min(this.iFrames,.3)
+  }
   launch(speed){
     this.vel.y=speed;this.ground=null;this.spare=true;this.coyote=this.jumpBuffer=0
   }
@@ -741,7 +815,13 @@ export class Game {
     this.look((key('ArrowRight')-key('ArrowLeft'))*dt*(2.16-this.aim*1.18),(key('ArrowDown')-key('ArrowUp'))*dt*1.56)
     let x=key('KeyD')-key('KeyA')+this.stick.x,z=key('KeyS')-key('KeyW')+this.stick.y
     const size=Math.max(1,Math.hypot(x,z));x/=size;z/=size
-    const run=(k.has('ShiftLeft')||k.has('ShiftRight'))&&z<-.22&&!this.down.aim&&!this.down.fire&&!this.reload
+    const want=(k.has('ShiftLeft')||k.has('ShiftRight')||this.dashing)&&z<-.22&&!this.down.aim&&!this.down.fire&&!this.reload
+    if(this.winded&&this.stamina>=STAMINA.winded)this.winded=false
+    const run=want&&!this.winded
+    if(run){
+      this.rested=0;this.stamina=Math.max(0,this.stamina-dt/STAMINA.time)
+      if(!this.stamina){this.winded=true;this.dashing=false;this.sound.play('winded')}
+    }else if((this.rested+=dt)>=STAMINA.delay)this.stamina=Math.min(1,this.stamina+dt/STAMINA.refill)
     this.sprint=approach(this.sprint,+run,dt*6)
     // A zombie's grip drags at you for a moment after a bite.
     const speed=(run?9.85:7.25-this.aim*3.05)*(this.iceTime>0?.66:1)*(this.grab>0?.45:1)
@@ -886,6 +966,7 @@ export class Game {
     if(this.delay>0){
       if((this.delay-=dt)<=0){
         this.reset();this.sound.play('respawn')
+        if(this.zombies)this.protect()
       }
       return
     }
@@ -895,6 +976,7 @@ export class Game {
     this.elapsed+=dt;this.rush=Math.max(0,this.rush-dt)
     this.shot=Math.max(0,this.shot-dt/.2);this.land=Math.max(0,this.land-dt/.25)
     this.hit=Math.max(0,this.hit-dt);this.hurtFlash=Math.max(0,this.hurtFlash-dt*2)
+    this.headHit=Math.max(0,this.headHit-dt/.45);this.safe=Math.max(0,this.safe-dt)
     this.squish=Math.max(0,this.squish-dt*2);this.iFrames-=dt;this.chainTimer-=dt
     this.cool-=dt
     this.swap=Math.max(0,this.swap-dt/.34);if(this.swap<.5)this.shown=this.weapon

@@ -5,7 +5,7 @@ import {Screen} from './renderer.js'
 import {Game,CAPACITY} from './game.js'
 import {arenas,deployment,bossWave,BOSS} from './survival.js'
 import {blocked} from './solids.js'
-import {spawnPoint} from './rules.js'
+import {spawnPoint,OUT_HOLD} from './rules.js'
 import {courses,platformCount,courseNumber,newSeed} from './levels.js'
 import {portraits,streets} from './portraits.js'
 import {createAudio} from './sound.js'
@@ -21,7 +21,7 @@ const prefs={last:0,muted:false,sensitivity:1,music:.8,effects:1,results:[],boss
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('starhop-1')||'{}'))}catch{}
 function save(){try{localStorage.setItem('starhop-1',JSON.stringify(prefs))}catch{}}
 sound.setMuted(prefs.muted);sound.setVolume(prefs)
-let game,view,party,modal='',locked=false,noticeUntil=0,pointUntil=0,finishAt=0,drawPaused=true
+let game,view,party,modal='',locked=false,noticeUntil=0,pointUntil=0,finishAt=0,overAt=0,drawPaused=true
 let drag=null,stickId=null,finger=null,grabFailed=false
 // Touches on the open screen: a quick tap that barely moves is a shot.
 const taps=new Map()
@@ -36,7 +36,8 @@ function feedback(type,text,duration){
   if(type==='points'){pointUntil=game.time+.78;label('points',text)}
   if(type==='over'){
     if(party?.racing){unlockMouse();return}
-    gameOver();return
+    // Let the last life lost sink in before the results card.
+    overAt=game.time+OUT_HOLD;return
   }
   if(type==='finish'){
     if(party?.racing){party.finish();unlockMouse();return}
@@ -78,7 +79,7 @@ function play(capture=true){
 function load(index,autostart=false,bossOnly=false,mode='solo',players=1,side=1,next=null){
   if(mode==='solo')run=next??(bossOnly?{seed:0,tier:0,carry:null}:{seed:newSeed(),tier:0,carry:null})
   else run=next??{seed:0,tier:0,carry:null}
-  release();game.load(index,bossOnly,mode,players,side,run);noticeUntil=pointUntil=finishAt=0
+  release();game.load(index,bossOnly,mode,players,side,run);noticeUntil=pointUntil=finishAt=overAt=0
   oldBest=game.zombies?records(!!party?.racing)[game.course.map]||0:0;beaten=false
   label('location',game.course.map?arenas[game.course.map].name:game.battle?'The Crucible':bossOnly?'Boss Rush':courses[index].name)
   label('level',game.zombies?'WAVE 1':game.battle?'FFA':courseNumber(index)+(game.tier?'  ·  THREAT '+(game.tier+1):''))
@@ -131,7 +132,7 @@ function record(g){
 function pickSurvival(){
   show('zombies',`<small>Survival &nbsp; / &nbsp; Solo</small>
     <h1 id="heading">Zombies</h1>
-    <p>Survive endless waves on foot. Three lives. Each kill returns three rifle rounds. Health, weapons and ammo come in airdrops for clean, fast waves. Every fifth wave brings a boss.</p>
+    <p>Survive endless waves on foot. Three lives. Each kill returns three rifle rounds. Health, weapons and ammo come in airdrops for clean, fast waves. Every fifth wave brings a boss. Aim for heads. After you lose a life, the horde gives you four seconds to get your bearings.</p>
     <div class="sectors">${arenas.slice(1).map((a,i)=>`<button data-act="survive" data-map="${i+1}">
       <small>0${i+1} · Best wave ${prefs.waves?.[i+1]||'—'}</small>
       <strong>${a.name}</strong><span>${a.detail}</span></button>`).join('')}</div>
@@ -180,7 +181,7 @@ function settings(){
 }
 function help(){
   const bindings=mobile.matches?[['Stick','Move'],['Swipe','Look'],['Arrows','Jump twice'],['Trigger','Hold to fire'],['Sight','Toggle aim'],['R','Reload'],['⇄','Switch weapon']]:
-    [['WASD','Move'],['Mouse','Look'],['Space','Jump twice'],['Shift','Sprint'],['Left click','Fire'],['Right click','Aim'],['R','Reload'],['1–4','Weapons'],['Wheel','Next weapon'],['Q','Last weapon'],['Esc','Pause'],['F','Fire'],['C','Aim'],['M','Sound'],['X','Face forward']]
+    [['WASD','Move'],['Mouse','Look'],['Space','Jump twice'],['W twice','Sprint (or Shift)'],['Left click','Fire'],['Right click','Aim'],['R','Reload'],['1–4','Weapons'],['Wheel','Next weapon'],['Q','Last weapon'],['Esc','Pause'],['F','Fire'],['C','Aim'],['M','Sound'],['X','Face forward']]
   show('help',`<small>Ironfall &nbsp; / &nbsp; Field manual</small><h1 id="heading">Controls</h1>
     <div class="ctrl">${bindings.map(([k,v])=>'<span><kbd>'+k+'</kbd>'+v+'</span>').join('')}</div>
     ${mobile.matches?'':'<p>If your pointer stays free, drag to look or use the arrow keys.</p>'}
@@ -347,6 +348,23 @@ function hud(g){
   $('ammo').classList.toggle('loading',!special&&!!g.reload);$('ammo').classList.toggle('low',special?left<=1:g.ammo<=5||g.reserve<CAPACITY)
   $('rush').hidden=g.rush<=0||won
   if(g.rush>0)label('rush','ADRENALINE  '+Math.ceil(g.rush)+'s')
+  // The death screen: what got you, lives left and a countdown back in. The last
+  // life lost holds for a moment before the results or spectating.
+  const dead=!won&&!party?.watching&&!party?.ended&&(g.delay>0&&!g.out||g.out&&g.time-(g.downAt??-99)<OUT_HOLD)
+  document.body.classList.toggle('down',dead)
+  $('death').hidden=!dead
+  if(dead){
+    label('deathTitle',g.out?(g.battle?'Eliminated':'Out of lives'):g.downFall?'Off the edge':'You died')
+    label('deathCause',g.downFall?'':g.cause||'')
+    label('deathBack',g.out?(party?.racing&&(g.battle||g.zombies)?'Watching the others…':''):
+      g.lives+(g.lives===1?' life left':' lives left')+'   ·   Back in '+Math.max(1,Math.ceil(g.delay)))
+  }
+  $('safe').hidden=!(g.safe>0)||won
+  if(g.safe>0)label('safe','PROTECTED  '+Math.ceil(g.safe)+'s')
+  // Stamina shows only while it is being used or coming back.
+  $('stamina').style.opacity=g.stamina<.995&&!won&&!g.out?'1':'0'
+  $('stamina').firstElementChild.style.transform='scaleX('+(g.stamina??1).toFixed(3)+')'
+  $('stamina').classList.toggle('winded',!!g.winded)
   $('ammo').classList.toggle('charged',g.rush>0)
   $('touchAim').classList.toggle('selected',!!g.down.aim)
   $('damage').style.opacity=g.hurtFlash
@@ -360,7 +378,8 @@ function hud(g){
     el.style.setProperty('--a',Math.atan2(right,ahead).toFixed(3)+'rad')
     el.style.opacity=Math.min(1,t.t*1.6).toFixed(2)
   }
-  $('hit').style.opacity=Math.min(1,g.hit*13);$('hit').classList.toggle('popped',!!g.popped)
+  $('hit').style.opacity=Math.min(1,Math.max(g.hit*13,g.headHit*1.6));$('hit').classList.toggle('popped',!!g.popped)
+  $('hit').classList.toggle('head',g.headHit>0)
   $('reticle').style.transform='scale('+(1+shot*.33-aim*.29+g.sprint*.14)+')'
   $('reticle').hidden=$('ammo').hidden=$('arsenal').hidden=won
   // The Abomination in Zombies uses the same boss bar.
@@ -476,7 +495,7 @@ function setupControls(){
     }
     if(e.pointerId===finger?.id)finger=null
     if(e.pointerId===stickId){
-      stickId=null;game.stick.x=game.stick.y=0;$('stick').firstElementChild.style.transform=''
+      stickId=null;game.stick.x=game.stick.y=0;game.dashing=false;$('stick').firstElementChild.style.transform=''
     }
   }
   addEventListener('mouseup',e=>{
@@ -498,7 +517,13 @@ function setupControls(){
     }
     if(off)btn.onlostpointercapture=off
   }
-  hold('stick',e=>{stickId=e.pointerId;moveStick(e)})
+  // Double-tap the stick and push forward to sprint, like double-tapping W.
+  let stickTap=-1e9
+  hold('stick',e=>{
+    stickId=e.pointerId
+    if(e.timeStamp-stickTap<320)game.dashing=true
+    stickTap=e.timeStamp;moveStick(e)
+  })
   hold('touchFire',e=>{
     game.down.fire=game.fireBuffer=true
     if(!finger)finger={x:e.clientX,y:e.clientY,id:e.pointerId}
@@ -533,6 +558,7 @@ function setupControls(){
     e.preventDefault()
     if(!game.active)play(k==='Enter')
     game.keys.add(k)
+    game.press(k)
     if(k==='Space')game.jump()
     if(k==='KeyX'){game.yaw=game.course.map?deployment(game.side,game.zombies).yaw:game.battle?spawnPoint(game.side).yaw:0;game.pitch=-.13}
     if(k==='KeyR')game.refill()
@@ -543,6 +569,7 @@ function setupControls(){
   })
   addEventListener('keyup',e=>{
     game.keys.delete(e.code)
+    if(e.code==='KeyW')game.dashing=false
     if(e.code==='KeyC')game.down.aim=false
     if(e.code==='KeyF')game.down.fire=false
   })
@@ -576,6 +603,7 @@ function start(){
       while(carry>=1/120){game.step(1/120);carry-=1/120}
       hud(game)
       if(game.won&&!party?.racing&&!party?.inLobby&&game.time>=finishAt)result()
+      if(overAt&&!party?.racing&&game.time>=overAt){overAt=0;unlockMouse();gameOver()}
     }
     if(!modal||drawPaused||party?.racing){
       view.draw(game,modal?0:dt);drawPaused=false

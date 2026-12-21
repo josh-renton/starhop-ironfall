@@ -80,6 +80,9 @@ export function createGore(scene,view){
       let dx=f.x-shooter.x,dz=f.z-shooter.z
       const n=Math.hypot(dx,dz)||1;dx/=n;dz/=n
       const chest=(f.y||0)+1.25*ZOMBIE_SCALE[f.type]
+      // A headshot sprays from the head instead, and a kill shot bursts it.
+      const head=!!f.head&&f.head.generation===f.generation&&game.time-f.head.at<1.5
+      const skull=(s.y??f.y??0)+1.68*ZOMBIE_SCALE[f.type]
       if(s.alive&&(!alive||f.generation!==s.generation)&&f.type===4){
         // An exploder leaves nothing to fall over: just a wide spray of blood and bile.
         burst(s.x,chest,s.z,0,0,60,1.5,BILE)
@@ -92,11 +95,12 @@ export function createGore(scene,view){
         // Killed: a heavy spray, a body that drops, and a spreading pool.
         burst(s.x,chest,s.z,dx,dz,f.type===5?110:f.type===2?46:34,f.type===5?1.7:1.15)
         burst(s.x,chest+.35,s.z,dx,dz,10,.7)
+        if(head){burst(s.x,skull,s.z,dx,dz,f.type===5?60:44,1.35);burst(s.x,skull+.15,s.z,0,0,16,.8)}
         splat(s.x+dx*1.1,s.y,s.z+dz*1.1,.55+Math.random()*.3)
         body({...f,x:s.x,y:s.y,z:s.z,yaw:s.yaw,type:f.type},dx,dz)
       }else if(alive&&f.flash>s.flash+.05&&f.generation===s.generation){
         // Hit: blood out of the far side and a flinch.
-        burst(f.x-dx*.25,chest,f.z-dz*.25,dx,dz,22,.95)
+        burst(f.x-dx*.25,head?(f.y||0)+1.68*ZOMBIE_SCALE[f.type]:chest,f.z-dz*.25,dx,dz,head?30:22,head?1.1:.95)
         if(Math.random()<.7)splat(f.x+dx*(.6+Math.random()*.9),f.y||0,f.z+dz*(.6+Math.random()*.9),.16+Math.random()*.2)
         s.kick=1
       }
