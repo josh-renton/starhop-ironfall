@@ -1,3 +1,4 @@
+import {garrison} from './guards.js'
 // Distances in the plans run down the street, along -Z. Each district has a
 // designated officer, two alternate approaches and a shared extraction lane.
 // The browser and room host construct identical doorways, windows and cover.
@@ -151,7 +152,7 @@ export function operationWorld(level,players,mode,seed,tier,tough){
     const hp=Math.round((keeper?6+players:heavy?5:3)*tough.foe)
     const f={kind,keeper,soldier:true,p,x,y:0,z:-d,dx:0,dz:0,hp,max:hp,r:1,phase:p.i*1.77+seed%11,
       cool:1.1,cycle:0,charge:0,name:keeper?'Officer':heavy?'Gunner':'Rifleman',
-      tip:keeper?'Eliminate to unlock the gate':heavy?'Dodge the spread':'Use cover between bursts'}
+      tip:keeper?'Eliminate to unlock the gate':heavy?'Break line of sight when it opens up':'Keep moving, use cover'}
     foes.push(f)
     return f
   }
@@ -176,6 +177,8 @@ export function operationWorld(level,players,mode,seed,tier,tough){
     loot(x,level.finish-d,type,arena)
   for(const {p} of gates)for(const dz of [1,2.5,4])loot(p.x,-p.z-dz,'coin')
   for(const [x,d] of level.buildings)for(const side of [-1,1])loot(x+side*2,d,'coin')
-  return {level,operation:level.operation,flat:true,coop:mode==='coop',seed,tier,platforms,items,
+  const world={level,operation:level.operation,flat:true,coop:mode==='coop',seed,tier,platforms,items,
     gates,foes,boss,checkpoint:gates[0].p,goal,blocks:[],solids,walls:solids.filter(b=>b.bottom<2)}
+  garrison(world,seed)
+  return world
 }

@@ -328,8 +328,8 @@ export function sentry(f){
   })
   const group=toy(body,eyes,flash,...legs)
   if(heavy||officer)group.scale.setScalar(1.12)
-  group.userData.animate=t=>{
-    const step=Math.sin(t*8)*f.stride
+  group.userData.animate=()=>{
+    const step=Math.sin(f.step||0)*f.stride
     legs[0].rotation.x=step;legs[1].rotation.x=-step
     body.position.y=eyes.position.y=.075*Math.abs(step)
     flash.visible=f.firing>.34

@@ -98,7 +98,7 @@ const battle = {
 
 const hz = midi => 440 * 2 ** ((midi - 69) / 12)
 const minInterval = {
-  land: .125, empty: .24, flesh: .05, headshot: .05, winded: 1, defeat: 2, splatter: .08, bite: .15, spit: .2, acid: .1, fuse: .3, slam: .5, growl: .8, roar: 2, punch: .3, danger: .20, reload: .75, warn: .48,
+  land: .125, empty: .24, flesh: .05, headshot: .05, winded: 1, breath: .5, gunfire: .05, defeat: 2, splatter: .08, bite: .15, spit: .2, acid: .1, fuse: .3, slam: .5, growl: .8, roar: 2, punch: .3, danger: .20, reload: .75, warn: .48,
   shield: .16, break: .32, boom: .07, shieldHit: .12, swap: .08, wave: .34, boost: .28, bossDown: 1, phase: .55
 }
 
@@ -410,7 +410,8 @@ export function createAudio() {
     }
   }
 
-  function play(name) {
+  // amount: how strong the sound is, for the few that vary (breathing).
+  function play(name, amount = 1) {
     if (!ctx || muted || paused) return
     const t = ctx.currentTime + .004
     const elapsed = t - (last.get(name) ?? -Infinity)
@@ -530,6 +531,15 @@ export function createAudio() {
         tone(t, 180 * pitch, .08, .09, 'triangle', 78)
         puff(t, 4500, .03, .04, effects, 3000, .001, 'highpass', .7)
         break
+      case 'gunfire': {
+        // Someone else's rifle: a dry crack and a boxy thud, duller with distance.
+        const near = amount * amount
+        puff(t, 1500 + 1900 * near, .06, .05 + .1 * near, effects, 1100, .001, 'highpass', .6)
+        puff(t, 620 * pitch, .13, .05 + .12 * amount, effects, 210)
+        tone(t, 125 * pitch, .11, .04 + .08 * amount, 'sine', 42)
+        puff(t + .07, 480, .34, .02 + .02 * amount, effects, 190, .03)
+        break
+      }
       case 'danger':
         // A harsh two-tone klaxon.
         horn(t, 440, .2, .05, effects, .12, .01, 6)
@@ -639,10 +649,19 @@ export function createAudio() {
         tone(t, 1320, .18, .07, 'triangle', 1240)
         tone(t, 240 * pitch, .07, .12, 'triangle', 90)
         break
+      case 'breath': {
+        // Your own breath: air drawn in, then let go. Harder work makes it
+        // quicker, louder and rougher, with a little voice at the end.
+        const length = 1.15 - .77 * Math.sqrt(amount), gain = .014 + .085 * amount
+        puff(t, 1150 * pitch, length * .85, gain * .7, effects, 1900 * pitch, length * .4, 'bandpass', 1.5)
+        puff(t + length, 1000 * pitch, length, gain, effects, 430, length * .16, 'bandpass', 1.1)
+        if (amount > .6) tone(t + length, 135 * pitch, length * .7, (amount - .6) * .05, 'sawtooth', 96, effects, 0, .05)
+        break
+      }
       case 'winded':
         // Out of breath: two ragged exhales.
-        puff(t, 900, .32, .06, effects, 500, .06, 'bandpass', 1.2)
-        puff(t + .45, 800, .36, .05, effects, 450, .06, 'bandpass', 1.2)
+        puff(t, 900, .36, .19, effects, 500, .06, 'bandpass', 1.2)
+        puff(t + .45, 800, .4, .16, effects, 450, .06, 'bandpass', 1.2)
         break
       case 'flesh':
         // A round into a zombie: a wet slap with a dull thud under it.

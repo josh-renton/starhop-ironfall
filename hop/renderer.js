@@ -94,8 +94,8 @@ export class Screen {
       f.mesh=add(scene,f.soldier?sentry(f):game.zombies?zombie(f.type):f.spec?(f.spec.kind==='captain'?captain():bossModel(f.spec.kind)):creature(f),f.x,f.y,f.z)
       f.sh=shade(f===game.boss?3.8:1.37)
       if(f.keeper)f.key=add(scene,keeperBadge(),f.x,f.y+2.3,f.z)
-      if(f.name)f.warn=add(scene,new T.Mesh(new T.TorusGeometry(.866,.058,6,32),new T.MeshBasicMaterial({color:0xff4634})),f.x,f.y,f.z)
-      if(game.zombies)f.mesh.rotation.order='YXZ'
+      if(f.name&&!f.soldier)f.warn=add(scene,new T.Mesh(new T.TorusGeometry(.866,.058,6,32),new T.MeshBasicMaterial({color:0xff4634})),f.x,f.y,f.z)
+      if(game.zombies||f.soldier)f.mesh.rotation.order='YXZ'
       f.materials=[]
       f.mesh.traverse(obj=>{
         if(obj.material?.emissive){obj.material=obj.material.clone();f.materials.push([obj.material,obj.material.emissive.clone()])}
@@ -103,7 +103,7 @@ export class Screen {
     }
     this.fragments=new T.InstancedMesh(new T.BoxGeometry(1,1,.28),new T.MeshBasicMaterial(),360)
     this.fragments.frustumCulled=false;scene.add(this.fragments);this.bits=[]
-    this.gore=game.zombies?createGore(scene,this):null
+    this.gore=game.zombies||game.course.operation?createGore(scene,this):null
     this.impacts=game.zombies?null:createImpacts(scene,this)
     this.shake=0
     // Acid in flight: a glowing green glob.
@@ -113,6 +113,12 @@ export class Screen {
       m.visible=false;scene.add(m);return m
     })
     this.bubbles=[]
+    // Enemy rounds: thin white-hot streaks along their flight.
+    this.streaks=Array.from({length:24},()=>{
+      const m=new T.Mesh(new T.CylinderGeometry(.035,.012,1.5,6,1).rotateX(Math.PI/2),new T.MeshBasicMaterial({color:0xfff2c4,toneMapped:false}))
+      m.add(new T.Mesh(new T.CylinderGeometry(.09,.03,1.8,6,1).rotateX(Math.PI/2),new T.MeshBasicMaterial({color:0xff6a1e,transparent:true,opacity:.5,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false})))
+      m.visible=false;scene.add(m);return m
+    })
     for(let i=0;i<18;i++) {
       // A hot tracer: white-gold core inside an orange glow.
       const bubble=new T.Group()
@@ -257,12 +263,12 @@ export class Screen {
       }
       if(!f.mesh.visible)continue
       f.mesh.position.set(f.x,f.y,f.z)
-      f.mesh.rotation.y=game.zombies?f.yaw||0:Math.atan2(pos.x-f.x,pos.z-f.z)
+      f.mesh.rotation.y=game.zombies||f.soldier?f.yaw||0:Math.atan2(pos.x-f.x,pos.z-f.z)
       f.mesh.userData.animate?.(time+f.phase,f.stage||1,game.zombies?f.climb||0:f.charge||0,game.zombies?f.charge||0:0)
       // Zombies flash blood-red when hit; everything else glows hot for a moment
       // around the wound rather than turning white.
       for(const [m,base] of f.materials){
-        if(game.zombies)m.emissive.setRGB(3.6*f.flash,.1*f.flash,.06*f.flash).add(base)
+        if(game.zombies||f.soldier)m.emissive.setRGB(3.6*f.flash,.1*f.flash,.06*f.flash).add(base)
         else m.emissive.setRGB(1.5*f.flash,.42*f.flash,.16*f.flash).add(base)
       }
       f.sh.position.set(f.x,(game.zombies?f.y||0:f.p.y)+.018,f.z)
@@ -286,13 +292,19 @@ export class Screen {
     this.shade.visible=!!floor
     if(floor)this.shade.position.set(pos.x,floor.y+.016,pos.z)
     for(const m of this.pads)m.scale.y=1+.28*Math.sin((m.parent===game.pad?.mesh?game.squish:0)*Math.PI*2)
-    while(game.shots.length>this.globs.length){
+    const slugs=game.shots.filter(s=>!s.tracer),rounds=game.shots.filter(s=>s.tracer)
+    this.streaks?.forEach((m,i)=>{
+      const s=rounds[i];m.visible=!!s
+      if(!s)return
+      m.position.copy(s.pos);m.quaternion.setFromUnitVectors(forward,span.copy(s.v).normalize())
+    })
+    while(slugs.length>this.globs.length){
       const o=glob()
       o.add(new T.Mesh(new T.TorusGeometry(.34,.042,5,22),new T.MeshBasicMaterial()))
       this.globs.push(o);this.scene.add(o)
     }
     this.globs.forEach((o,i)=>{
-      const shot=game.shots[i];o.visible=!!shot
+      const shot=slugs[i];o.visible=!!shot
       if(shot){
         o.position.copy(shot.pos);o.quaternion.copy(cam.quaternion)
         const ring=o.children.at(-1)

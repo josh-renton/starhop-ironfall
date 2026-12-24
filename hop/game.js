@@ -2,6 +2,7 @@ import {Vector3,Ray,Sphere,Euler,MathUtils} from 'three'
 import {solidHit,blocked} from './solids.js'
 import {advance,deployment,cache,unpackStock,CRATES,GRADES,ZOMBIES,ZOMBIE_SCALE,BOSS,bossWave,detonate,ageOf,SPIT,BLAST,SAFE} from './survival.js'
 import {creaturePose,creatureAttack,reinforce} from './creatures.js'
+import {advanceGuards} from './guards.js'
 import {HORROR} from './sound.js'
 import {LIVES,spawnPoint,downTime} from './rules.js'
 // Hearts lost to a zombie bite, by type. Exploders don't bite: they burst.
@@ -15,7 +16,7 @@ const V=Vector3,dir=new V(),vec=new V(),ray=new Ray(),ball=new Sphere(),aimEuler
 const inside=(o,p,pad=.21)=>Math.abs(o.x-p.x)<p.w/2+pad&&Math.abs(o.z-p.z)<p.l/2+pad
 const boxHit=(o,b,ext=.88)=>Math.abs(o.x-b.x)<ext&&Math.abs(o.z-b.z)<ext
 // Effect palettes: brass and sparks, steel shards, and bloody impacts.
-const gold=[0xd6a03c,0xffe0a0,0x8a6420],cyan=[0x9aa6ad,0xd8d2c4,0x4c5257],pink=[0x8e1a14,0xc23a24,0x3a0b08]
+const gold=[0xd6a03c,0xffe0a0,0x8a6420],cyan=[0x9aa6ad,0xd8d2c4,0x4c5257],pink=[0x8e1a14,0xc23a24,0x3a0b08],dust=[0xcfc6b4,0x8b8375,0xffc46a]
 const acid=[0x9cff3a,0x5fd11a,0xd8ff7a,0x2f6b0c]
 const tints={shield:[0x9cc4d4,0xd8d2c4,0x5f7f8f],scatter:[0x7d8a4a,0xd8d2c4,0xd6a03c],
   lance:[0x9b6be0,0xe4d8f0,0x4c2c8a],rocket:[0xff7a1a,0xffd27a,0x2a2826]}
@@ -61,8 +62,11 @@ export function headshot(f,from,to,base=f){
 export const headPower=(f,power)=>Math.min(HEADSHOT.most,power*(f.type===BOSS&&f.kind==='zombie'?HEADSHOT.boss:HEADSHOT.times))
 // Sprinting: double-tap W (or hold Shift) while moving forward. Stamina runs
 // out after a few seconds and comes back once you stop running for a moment.
-// Run it dry and you are winded until it has partly refilled.
-export const STAMINA={time:4.5,refill:5.5,delay:.8,winded:.3,tap:.3}
+// Run it dry and you are winded until it has partly refilled: no sprinting, and
+// you trudge at a fraction of your walking speed.
+export const STAMINA={time:4.5,refill:5.5,delay:.8,winded:.3,tap:.3,trudge:.68}
+// Your own breathing: seconds per breath at rest and when exhausted.
+export const BREATH={rest:3.6,spent:.9}
 // A dry rifle in a live boss fight gets a magazine dropped in every few seconds.
 export const DROP=8
 export class Game {
@@ -78,6 +82,7 @@ export class Game {
     this.zombies=mode==="zombies";this.wave=1;this.drop=0;this.graded=false
     // Where recent hits came from, acid in flight, and the horde attacks already handled.
     this.threats=[];this.spits=[];this.seen=new Set();this.bossUp=false
+    this.volley=0
     this.lives=LIVES;this.out=false;this.downAt=-99;this.downFall=false
     this.seed=this.battle?0:run.seed||0;this.tier=this.battle?0:run.tier||0
     this.heat=index+.4*this.tier
@@ -140,7 +145,7 @@ export class Game {
     this.iceTime=0;this.heart=3;this.ammo=CAPACITY;this.reserve=RESERVE;this.dry=false;this.bash=0;this.rush=0;this.spare=true;this.cool=0
     this.chain=0;this.chainTimer=0;this.squish=0;this.delay=0;this.iFrames=1.3;this.grab=0;this.spawned=this.time
     this.aim=this.sprint=this.reload=this.walk=this.tilt=this.hit=this.hurtFlash=this.land=this.shot=0
-    this.cause=null;this.headHit=0;this.stamina=1;this.winded=false;this.dashing=false;this.rested=0;this.safe=0
+    this.cause=null;this.headHit=0;this.stamina=1;this.winded=false;this.dashing=false;this.rested=0;this.safe=0;this.effort=0;this.breath=0
     this.shots=[];this.coyote=.12;this.jumpBuffer=0;this.fireBuffer=false;this.tap=null
     // Losing a life costs the shield and special weapons. Their pickups return.
     this.weapon=this.shown=this.last=0;this.swap=0;this.shield=0;this.shieldFlash=0;this.rockets=[]
@@ -267,7 +272,8 @@ export class Game {
     f.lastHit={x:to.x,y:to.y,z:to.z,dx:vec.x,dy:vec.y,dz:vec.z,at:this.time}
   }
   wound(f,kill){
-    if(this.zombies)return
+    // Zombies and soldiers bleed and fall: the renderer's gore effects do that.
+    if(this.zombies||f.soldier)return
     const at=f.lastHit&&this.time-f.lastHit.at<1.5?f.lastHit:null
     f.lastHit=null
     if(this.view.impact)this.view.impact(f,at,kill)
@@ -326,7 +332,7 @@ export class Game {
     f.flash=.14;this.hit=.155
     this.popped=f.hp<=0
     if(!this.popped){
-      this.sound.play(this.zombies?'flesh':'hit')
+      this.sound.play(this.zombies||f.soldier?'flesh':'hit')
       this.wound(f,false)
       return
     }
@@ -343,7 +349,7 @@ export class Game {
     const pts=f===this.boss?1500:Math.round((stomp?150:100)*this.chain*(head?1.5:1))
     this.score+=pts
     this.event('points','+'+pts+(stomp?'  STOMP':(head?'  HEADSHOT':'')+(this.chain>1?'  ×'+this.chain:'')))
-    this.sound.play(this.zombies?'splatter':stomp?'stomp':'pop')
+    this.sound.play(this.zombies||f.soldier?'splatter':stomp?'stomp':'pop')
     if(f===this.boss)this.view.spray(f.x,f.y+f.r,f.z,96,undefined,1.6)
     this.wound(f,true)
     if(this.chain===3&&f!==this.boss){
@@ -405,7 +411,7 @@ export class Game {
       scan(f)
     }
     for(const shot of this.shots){
-      if(shot.dead)continue
+      if(shot.dead||shot.tracer)continue
       ball.set(shot.pos,.49)
       scan(shot)
     }
@@ -596,7 +602,7 @@ export class Game {
     // Finish all visibility checks before breaking any cover.
     const breakable=this.course.blocks.filter(b=>!b.gone&&!b.used&&
       Math.hypot(at.x-b.x,at.y-b.y,at.z-b.z)<R+.5&&clear(b,0,b))
-    for(const s of this.shots)if(!s.dead&&s.pos.distanceTo(at)<R&&clear(s.pos)){s.dead=true;this.view.spray(s.pos.x,s.pos.y,s.pos.z,6,pink,.5)}
+    for(const s of this.shots)if(!s.dead&&!s.tracer&&s.pos.distanceTo(at)<R&&clear(s.pos)){s.dead=true;this.view.spray(s.pos.x,s.pos.y,s.pos.z,6,pink,.5)}
     // Rocket jump: a blast near your feet throws you up without hurting you.
     const d=Math.hypot(at.x-this.pos.x,at.y-this.pos.y-.9,at.z-this.pos.z)
     if(d<R&&!this.delay&&!this.won&&clear(this.pos,.9)){
@@ -736,25 +742,26 @@ export class Game {
       return
     }
     if(!this.net&&this.active&&dt)reinforce(this.course,this.elapsed,[this.pos])
+    if(this.course.guards)this.soldiers(this.active?dt:0)
     for(const f of this.course.foes){
       if(f.dead)continue
       const boss=f===this.boss
       if(boss)bossPose(this,f)
-      else creaturePose(f,this.time)
+      else if(!f.soldier)creaturePose(f,this.time)
       f.flash=Math.max(0,(f.flash||0)-dt)
       if(!this.active||!dt)continue
       const horiz=Math.hypot(f.x-this.pos.x,f.z-this.pos.z)
       if(horiz<f.r+.27&&this.pos.y<f.y+f.r*1.92&&this.pos.y+1.7>f.y){
         if(this.vel.y<0&&this.pos.y>=f.y+f.r*1.05){
           this.damage(f,true);this.launch(10.5)
-        }else this.hurt(1,undefined,undefined,f)
+        }else if(!f.soldier)this.hurt(1,undefined,undefined,f)
       }
       // Enemies are solid to anyone on foot. In mid-air you pass by (and still take
       // the hit), so a creature in the way of a jump can't bounce you into a pit,
       // and you can always land a stomp from above.
       if(!f.dead&&this.ground&&this.pos.y<f.y+f.r*1.05)this.shove(f.x,f.z,f.r+.2,f.y,f.y+f.r*1.92)
       if(boss){duel(this,f,dt);continue}
-      creatureAttack(this,f,dt,horiz)
+      if(!f.soldier)creatureAttack(this,f,dt,horiz)
     }
     for(const o of this.shots) {
       if(o.dead)continue
@@ -768,9 +775,9 @@ export class Game {
         o.dead=true
       }else if(Math.hypot(o.pos.x-this.pos.x,o.pos.z-this.pos.z)<.55&&o.pos.y>this.pos.y-.22&&o.pos.y<this.pos.y+2.02){
         o.dead=true
-        if(this.hurt(1,undefined,undefined,{x:o.pos.x-o.v.x,z:o.pos.z-o.v.z})&&o.ice&&!this.delay)this.iceTime=1.4
+        if(this.hurt(1,undefined,undefined,{name:o.name,x:o.pos.x-o.v.x,z:o.pos.z-o.v.z})&&o.ice&&!this.delay)this.iceTime=1.4
       }
-      if(o.dead)this.view.spray(o.pos.x,o.pos.y,o.pos.z,7,pink,.5)
+      if(o.dead)this.view.spray(o.pos.x,o.pos.y,o.pos.z,o.tracer?4:7,o.tracer?dust:pink,o.tracer?.35:.5)
     }
     stepZones(this,dt)
     if(this.shots.length)this.shots=this.shots.filter(o=>o.life>0&&!o.dead)
@@ -797,10 +804,53 @@ export class Game {
     if(this.time-(this.tapW??-9)<STAMINA.tap)this.dashing=true
     this.tapW=this.time
   }
+  // Breathing follows effort: barely there at rest, quick and heavy in a sprint,
+  // ragged when spent, then settling slowly as stamina comes back.
+  breathe(run,dt){
+    const spent=1-this.stamina,goal=this.winded?1:run?.45+.55*spent:.7*spent
+    this.effort=approach(this.effort,goal,dt*(goal>this.effort?1.1:.35))
+    this.breath+=dt/(BREATH.rest+(BREATH.spent-BREATH.rest)*Math.sqrt(this.effort))
+    if(this.breath<1)return
+    this.breath-=1;this.sound.play('breath',this.effort)
+  }
   // Zombies: a fresh life gets a few seconds to look around. Firing ends it.
+  // The guards on a ground mission. Solo thinks for them here; online the host
+  // does, and this only follows. Everyone's own bullets are judged on their screen.
+  soldiers(dt){
+    const c=this.course,p=this.pos
+    if(!this.net&&dt)advanceGuards(c,dt,[{id:0,x:p.x,y:p.y,z:p.z,safe:this.safe>0}])
+    for(const f of c.foes){
+      if(!f.soldier||f.dead)continue
+      if(this.net&&f.tx!=null&&dt){
+        const k=1-Math.exp(-18*dt),turn=f.tyaw-f.yaw
+        f.x+=(f.tx-f.x)*k;f.z+=(f.tz-f.z)*k
+        f.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*k
+      }
+      if(!dt)continue
+      // Legs keep pace with the ground covered.
+      const moved=Math.min(8,Math.hypot(f.x-(f.ox??f.x),f.z-(f.oz??f.z))/dt)
+      f.ox=f.x;f.oz=f.z
+      f.run+=(moved-f.run)*(1-Math.exp(-12*dt))
+      f.stride=Math.min(.8,f.run*.19);f.step+=dt*(3+1.6*f.run)
+      f.firing=Math.max(0,f.firing-dt*9)
+    }
+    for(const s of c.guards.shots){
+      if(s.id<=this.volley)continue
+      this.volley=s.id
+      const f=c.foes[s.i],gap=Math.hypot(s.x-p.x,s.z-p.z)
+      f.firing=1
+      if(gap<50)this.sound.play('gunfire',Math.max(.12,1-gap/52))
+      const shot={pos:new V(s.x,s.y,s.z),v:new V(s.vx,s.vy,s.vz),life:2.2,tracer:true,name:f.name}
+      // Catch up with a round that has already been in the air for a moment.
+      const late=s.age||0,wall=late&&solidHit(c,shot.pos,shot.v,late)
+      if(wall)continue
+      shot.pos.addScaledVector(shot.v,late);shot.life-=late
+      this.shots.push(shot)
+    }
+  }
   protect(){
     this.safe=SAFE.time;this.iFrames=SAFE.time
-    this.event('notice','Get your bearings  ·  the horde holds back',1.8)
+    this.event('notice','Get your bearings  ·  '+(this.zombies?'the horde holds back':'guards hold their fire'),1.8)
   }
   unprotect(){
     if(this.safe<=0)return
@@ -820,11 +870,15 @@ export class Game {
     const run=want&&!this.winded
     if(run){
       this.rested=0;this.stamina=Math.max(0,this.stamina-dt/STAMINA.time)
-      if(!this.stamina){this.winded=true;this.dashing=false;this.sound.play('winded')}
+      if(!this.stamina){this.winded=true;this.dashing=false;this.breath=0;this.sound.play('winded')}
     }else if((this.rested+=dt)>=STAMINA.delay)this.stamina=Math.min(1,this.stamina+dt/STAMINA.refill)
     this.sprint=approach(this.sprint,+run,dt*6)
+    this.breathe(run,dt)
+    // Winded: a trudge until you get your breath back. On the island courses a
+    // jump still carries its full distance, so it can't strand you mid-gap.
+    const tired=this.winded&&(this.flat||this.ground)?STAMINA.trudge:1
     // A zombie's grip drags at you for a moment after a bite.
-    const speed=(run?9.85:7.25-this.aim*3.05)*(this.iceTime>0?.66:1)*(this.grab>0?.45:1)
+    const speed=(run?9.85:7.25-this.aim*3.05)*tired*(this.iceTime>0?.66:1)*(this.grab>0?.45:1)
     const dx=(x*Math.cos(this.yaw)+z*Math.sin(this.yaw))*speed
     const dz=(z*Math.cos(this.yaw)-x*Math.sin(this.yaw))*speed
     const accel=this.ground?.ice?10:this.ground?48:27
@@ -966,7 +1020,7 @@ export class Game {
     if(this.delay>0){
       if((this.delay-=dt)<=0){
         this.reset();this.sound.play('respawn')
-        if(this.zombies)this.protect()
+        if(this.zombies||this.course.guards&&this.respawn!==this.boss.p)this.protect()
       }
       return
     }

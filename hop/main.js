@@ -532,11 +532,20 @@ function setupControls(){
   hold('touchAim',()=>game.down.aim=!game.down.aim)
   hold('touchReload',()=>game.refill())
   hold('touchSwap',()=>game.cycle(1))
-  let wheelAt=0
+  // One flick, one switch. A trackpad keeps sending ever smaller events for a
+  // second after the fingers lift, so a switch needs a fresh push: after a pause,
+  // the other way, or clearly harder than the scroll it follows. A mouse wheel
+  // rolled steadily keeps switching, at a pace the swap animation can follow.
+  let wheelAt=-1e9,wheelLast=-1e9,wheelSize=0,wheelWay=0
   addEventListener('wheel',e=>{
-    if(modal||!game.active||game.won||party?.inLobby||Math.abs(e.deltaY)<4)return
-    if(performance.now()-wheelAt<140)return
-    wheelAt=performance.now();game.cycle(e.deltaY>0?1:-1)
+    const now=performance.now(),size=Math.abs(e.deltaY),way=Math.sign(e.deltaY)
+    const fresh=now-wheelLast>150||way!==wheelWay&&size>=4||size>wheelSize*1.5+8
+    const steady=size>=40&&size===wheelSize
+    wheelLast=now;wheelSize=size
+    if(way)wheelWay=way
+    if(modal||!game.active||game.won||party?.inLobby||size<4)return
+    if(!(fresh||steady)||now-wheelAt<320)return
+    wheelAt=now;game.cycle(way)
   },{passive:true})
   const bound=new Set('Space KeyW KeyA KeyS KeyD KeyX KeyF KeyC KeyR KeyQ Digit1 Digit2 Digit3 Digit4 ArrowLeft ArrowRight ArrowUp ArrowDown ShiftLeft ShiftRight Enter'.split(' '))
   addEventListener('keydown',e=>{

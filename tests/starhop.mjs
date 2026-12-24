@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {Game, CAPACITY, RESERVE, RESERVE_MAX, SCRAP_ROUNDS, SCRAP_EVERY, PUNCH, DROP, headshot, headPower, STAMINA} from '../hop/game.js'
+import {Game, CAPACITY, RESERVE, RESERVE_MAX, SCRAP_ROUNDS, SCRAP_EVERY, PUNCH, DROP, headshot, headPower, STAMINA, BREATH} from '../hop/game.js'
 import {SAFE, advance as horde} from '../hop/survival.js'
 import {createRoom} from '../hop/online/room.mjs'
 import {courses, platformCount, generate} from '../hop/levels.js'
@@ -842,16 +842,33 @@ for(const map of [1,2]){
   for(let i=0;i<5*hz&&!game.winded;i++){if(game.pos.z<-20)game.pos.z=20;frame()}
   assert.ok(game.winded&&!game.dashing&&!game.stamina&&cues.includes('winded'),'stamina runs out')
   go();game.press('KeyW');hold(.05);game.press('KeyW');game.keys.add('ShiftLeft');hold(.4)
-  assert.ok(Math.abs(speed()-7.25)<.05,'winded: no sprint, even with Shift')
+  assert.ok(Math.abs(speed()-7.25*STAMINA.trudge)<.05,'winded: slower than a walk, even with Shift')
   game.keys.clear();game.dashing=false;hold(STAMINA.delay+STAMINA.winded*STAMINA.refill+.1)
   assert.ok(game.stamina>=STAMINA.winded)
   go();game.keys.add('ShiftLeft');game.keys.add('KeyW');hold(.4)
   assert.ok(!game.winded&&Math.abs(speed()-9.85)<.05,'Shift sprints again after a rest')
   game.keys.clear();hold(STAMINA.delay+STAMINA.refill)
   assert.equal(game.stamina,1,'a full rest refills it')
+  go();game.keys.add('KeyW');hold(.4)
+  assert.ok(Math.abs(speed()-7.25)<.05,'back to a normal walk')
+  // Breathing: slow at rest, several times faster by the end of a sprint.
+  const breaths=s=>{cues.length=0;hold(s);return cues.filter(c=>c==='breath').length}
+  game.keys.clear();hold(4);go()
+  const calm=breaths(BREATH.rest*2)
+  assert.ok(calm===2,'two breaths at rest, heard '+calm)
+  game.keys.add('KeyW');game.keys.add('ShiftLeft');hold(2)
+  const hard=breaths(2.4)
+  assert.ok(hard>=2&&game.effort>.8,'panting in a sprint, heard '+hard)
+  // On the island courses, a jump taken while winded still covers the gap.
+  game.load(0);game.active=true;game.stamina=.1;game.winded=true;game.effort=1
+  game.keys.clear();game.keys.add('KeyW');hold(.2)
+  assert.ok(Math.abs(speed()-7.25*STAMINA.trudge)<.05)
+  game.jump();hold(.25)
+  assert.ok(!game.ground&&Math.abs(speed()-7.25)<.05,'full distance in the air')
   game.release()
   console.log('Passed double-tap sprint and stamina')
 }
 console.log('Passed recurring patrols, ground combat, waves, resupply, pursuit and three-life survival')
 
 await import('./ground.mjs')
+await import('./guards.mjs')

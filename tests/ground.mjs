@@ -49,6 +49,8 @@ for(let i=platformCount;i<courses.length;i++){
     const u=x-p.x,v=z-p.z,cos=Math.cos(g.yaw),sin=Math.sin(g.yaw)
     g.stick.x=(u*cos-v*sin)*1.8;g.stick.y=(u*sin+v*cos)*1.8
     if(g.weapon)g.select(0)
+    // This drives the route and the objectives. guards.mjs covers the fighting.
+    if(!g.boss.awake&&g.respawn!==g.boss.p)g.iFrames=1
     g.step(1/60)
     assert.equal(g.pos.y,0)
     assert.ok(!g.out&&!g.delay,c.level.name+' life lost at '+p.toArray())
@@ -65,9 +67,13 @@ for(let i=platformCount;i<courses.length;i++){
   for(const [j,{guard,p:gate}] of c.gates.entries()){
     const [x,d]=c.level.gems[j]
     walk(x,-d)
-    walk(guard.p.x,guard.p.z+4)
-    for(let k=0;k<300&&!guard.dead;k++)step(p.x,p.z,guard)
-    assert.ok(guard.dead)
+    // Officers move about now: go to where this one is, not to where they started.
+    for(let tries=0;tries<12&&!guard.dead;tries++){
+      const [x,z]=path(p,guard.x,guard.z).slice(0,-3).at(-1)??[Math.round(p.x),Math.round(p.z)]
+      walk(x,z)
+      for(let k=0;k<200&&!guard.dead;k++)step(p.x,p.z,blocked(c,{x:p.x,y:1.95,z:p.z},{x:guard.x,y:1,z:guard.z})?undefined:guard)
+    }
+    assert.ok(guard.dead,'officer '+j+' eliminated')
     walk(gate.x,Math.round(gate.z)-5)
     assert.equal(g.respawn,gate)
   }

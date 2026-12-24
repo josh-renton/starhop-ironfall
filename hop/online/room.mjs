@@ -7,6 +7,7 @@ import {SHIELD,RESPAWN,WEAPONS} from '../arsenal.js'
 import {platforms} from '../obstacles.js'
 import {reinforce,creaturePose} from '../creatures.js'
 import {blocked} from '../solids.js'
+import {advanceGuards,guardFrame,exposed} from '../guards.js'
 import {arenas,advance,deployment,swarmFrame,cache,detonate,SAFE} from '../survival.js'
 import {strike,bossPose} from '../duel.js'
 import {generate,courses,newSeed} from '../levels.js'
@@ -192,10 +193,10 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
       }else if(world.flat&&(Math.abs(pos[0])>24||Math.abs(pos[2])>29))return
       if(world.gates.some(g=>(g.guard.hp>0||(coop&&!g.linked))&&pos[2]<g.p.z-2.15))return
       p.lastMove=now
-      // Zombies: a player who has just come back may ask the horde to hang back,
+      // A player who has just come back may ask the horde or the guards to hang back,
       // but only for a few seconds after they reappear.
       if(state.down&&!m.down)p.upAt=now
-      const safe=!!(world.horde&&m.safe&&!m.down&&now-(p.upAt??-Infinity)<SAFE.time*1000+1500)
+      const safe=!!((world.horde||world.guards)&&m.safe&&!m.down&&now-(p.upAt??-Infinity)<SAFE.time*1000+1500)
       p.state={pos,safe,yaw:yaw%6.28318530718,pitch:Math.max(-1.5,Math.min(1.5,pitch)),
         speed:Math.min(1,Math.abs(speed)),ground:!!m.ground,aim:Math.min(1,Math.abs(aim)),
         heart:battle?(state.heart||3):Math.min(3,Math.max(0,Math.round(heart))),points:Math.round(Math.min(999999,Math.abs(points))),down:!!m.down,
@@ -259,10 +260,13 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
       if(!world.horde){
         const time=4+(now-start)/1000
         if(f.spec)bossPose({time,pos:vector(state.pos),heat:course+.4*tier},f)
-        else creaturePose(f,time)
+        else if(!f.soldier)creaturePose(f,time)
       }
       const target=f.spec&&orb>=0&&orb<=2?f.orbs[orb]:{x:f.x,y:f.y+f.r,z:f.z}
-      if(!m.stomp&&blocked(world,vector(state.pos,1.95),target))return
+      // A moving soldier is judged by where the shooter could have seen it: now
+      // or a moment ago, body or head.
+      const eye=vector(state.pos,1.95)
+      if(!m.stomp&&(f.soldier?![[f.x,f.z],...f.trail].some(([x,z])=>exposed(world,eye,{x,z})):blocked(world,eye,target)))return
       if(dist([f.x,f.y,f.z],state.pos)>(f.spec?(m.stomp?10:29):(m.stomp?10:49)))return
       if(coop&&orb>=0&&turn===p.id&&players.size>1)return
       if(f.spec&&world.gates.some(g=>g.guard.hp||(coop&&!g.linked)))return
@@ -299,17 +303,18 @@ export function createRoom(code,{onEmpty=()=>{},visibility='private'}={}){
     const now=Date.now()
     checkPads(now)
     if(now>lastTick&&!world.battle){
-      const team=live().filter(p=>p.lives&&!p.state.down&&p.finish===null).map(p=>({...vector(p.state.pos),safe:p.state.safe}))
+      const team=live().filter(p=>p.lives&&!p.state.down&&p.finish===null).map(p=>({id:p.id,...vector(p.state.pos),safe:p.state.safe}))
       if(world.horde)advance(world,Math.min(.12,(now-lastTick)/1000),team)
       else{
         // Match the moving platforms and timed shutters seen by the clients.
         platforms({course:world,time:4+(now-start)/1000,pos:team[0]||{x:0,z:0}},0)
         const data=reinforce(world,(now-start)/1000,team)
         if(data)broadcast({type:'patrol',round,data},true)
+        if(world.guards)advanceGuards(world,Math.min(.12,(now-lastTick)/1000),team)
       }
       lastTick=now
     }
-    broadcast({type:'frame',round,now,swarm:world.horde?swarmFrame(world):undefined,racers:live().map(p=>({id:p.id,...p.state,lives:p.lives,safeUntil:p.tagUntil}))},true)
+    broadcast({type:'frame',round,now,guards:world.guards?guardFrame(world,live().map(p=>vector(p.state.pos))):undefined,swarm:world.horde?swarmFrame(world):undefined,racers:live().map(p=>({id:p.id,...p.state,lives:p.lives,safeUntil:p.tagUntil}))},true)
   }
   function close(){
     for(const p of players.values())clearTimeout(p.expire)

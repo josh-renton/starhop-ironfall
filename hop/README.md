@@ -16,6 +16,8 @@ The top row in **Courses** and the multiplayer course picker contains three cont
 
 Follow the gold marker on your minimap to eliminate the officer in each sector. In Co-op, stand on separate pads together to unlock the checkpoint. Clear the second checkpoint, defeat the boss and cross the extraction gate. Cyan dots mark teammates. Red dots show nearby enemies in sight.
 
+Guards stroll around their posts until they see you, hear you up close or take a hit, then call out to the others nearby. They strafe and circle, back off if you crowd them, duck behind cover, and come after you through doorways when you hide. They fire in short bursts with no warning, aim ahead of you as you run, and get sharper from Port Meridian to Neon District. Riflemen fire threes, gunners spray six, and officers are the most accurate but stay closer to their gate. A hit staggers them and spoils their aim. After you lose a life they hold their fire for four seconds, or until you shoot. Reinforcements arrive out of sight and come looking for you. Online, the host moves the guards, so everyone sees the same ones.
+
 ### Zombies and ground combat
 
 Pick **Zombies** on the title screen or in a multiplayer room. Walkers, runners and armored brutes hunt the nearest survivor and climb onto any block you stand on. From wave 2, spitters stop at range and lob acid. From wave 3, exploders swell up and burst when they reach you; shoot one in a crowd and the blast tears through the zombies around it. Every fifth wave is a boss wave: an Abomination with a ground slam you can jump over, and half the usual escort. Waves grow larger, faster and tougher over time. Each kill returns three rifle rounds. Hearts and ammo are not refilled between waves. Fast, clean waves can earn a parachute airdrop, and beating a boss always earns a gold one. Red arrows at the edge of the screen point to whatever just hurt you. After you lose a life you come back protected for 4 seconds: nothing can hurt you and the horde hangs back at least 6.5 m away. Firing ends the protection early. In a multiplayer room, a player who runs out of lives watches a teammate until the last one falls. Your best wave on each map is saved, solo and team separately.
@@ -27,7 +29,7 @@ Both **Freight Yard** and **Cold Relay** are available in Zombies and Battle. Th
 | Control | Action |
 | --- | --- |
 | WASD and mouse | Move and look |
-| W twice (or hold Shift) | Sprint forward while W stays down. Sprinting uses stamina: a full bar lasts 4.5 seconds and refills in 5.5 once you stop. Empty it and you are winded until it is back to 30% |
+| W twice (or hold Shift) | Sprint forward while W stays down. Sprinting uses stamina: a full bar lasts 4.5 seconds and refills in 5.5 once you stop. Empty it and you are winded until it is back to 30%: no sprinting, and you walk at about two thirds of normal speed. You hear your own breathing speed up as you tire |
 | Space | Jump, then press again in the air for a double jump |
 | Left click or F | Fire. Hold for automatic fire |
 | Right click or C | Hold to aim through the sight |

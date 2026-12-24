@@ -3,6 +3,7 @@ import {Vector3,Mesh,SphereGeometry,MeshPhongMaterial} from 'three'
 import {createRacer} from '../racer.js'
 import {blocked,solidHit} from '../solids.js'
 import {arenas,syncSwarm} from '../survival.js'
+import {syncGuards} from '../guards.js'
 import {deployPatrol} from '../creatures.js'
 import {courses,courseNumber} from '../levels.js'
 import {portraits} from '../portraits.js'
@@ -361,6 +362,7 @@ export function createParty({game:g,view,sound,load,play,release,unlockMouse,clo
     if(!app.racing||m.round!==current)return
     if(m.type==='frame'){
       if(m.swarm)syncSwarm(g.course,m.swarm)
+      if(m.guards)syncGuards(g.course,m.guards)
       lastFrames=m.racers
       for(const s of m.racers)if(s.id!==me)runners[s.id].data=s
     }else if(m.type==='blast'){

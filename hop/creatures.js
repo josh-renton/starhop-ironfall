@@ -1,4 +1,5 @@
 import {blocked} from './solids.js'
+import {brief} from './guards.js'
 // Each entry defines a readable silhouette, a distinct threat and a counter.
 export const species={
   sprout:['Grunt',2,.57,'Stomp or shoot'],
@@ -56,10 +57,6 @@ export function creaturePose(f,time){
   const u=(t%3.2)/3.2
   let dx=Math.sin(a)*sway,dz=0,h=0
   f.closed=false
-  if(f.soldier){
-    dx=.8*Math.sin(t*1.3)
-    f.stride=.49*Math.abs(Math.cos(t*1.3))
-  }
   if(k==='sprout')h=.09*Math.abs(Math.cos(t*6))
   if(k==='bee'||k==='owl'||k==='eye'||k==='puffer'){
     h=1.17+.49*Math.cos(t*2.1);dz=.54*Math.cos(a)
@@ -88,27 +85,6 @@ export function creaturePose(f,time){
 }
 export function creatureAttack(g,f,dt,distance){
   const k=f.kind
-  if(f.soldier){
-    f.firing=Math.max(0,(f.firing||0)-dt*6)
-    if(distance>28||g.pos.z<f.p.z-13||
-      blocked(g.course,{x:f.x,y:1.45,z:f.z},{x:g.pos.x,y:g.pos.y+1.25,z:g.pos.z})){
-      f.charge=0;f.cool=Math.max(.63,f.cool);return
-    }
-    f.cool-=dt;f.charge=clamp(1-f.cool/.53)
-    if(f.cool>0)return
-    f.cool=(f.keeper?1.8:f.kind==='gunner'?2.75:2.45)-Math.min(.5,g.tier*.045)
-    f.charge=0;f.firing=1
-    const from=g.pos.clone().set(f.x,1.45,f.z)
-    const spread=f.kind==='gunner'?[-.115,0,.115]:f.keeper?[-.047,.047]:[0]
-    for(const a of spread){
-      const v=g.pos.clone().sub(from)
-      v.y+=1.2
-      v.normalize().applyAxisAngle(g.pos.clone().set(0,1,0),a).multiplyScalar(f.keeper?17:14)
-      g.shots.push({pos:from.clone(),v,life:2.4})
-    }
-    g.sound.play('danger')
-    return
-  }
   if(k==='sprout'||distance>15+Math.min(3,g.heat)||g.pos.z<f.p.z-6.2)return
   if(k==='hare'){
     f.charge=clamp((f.beat-.63)/.37)
@@ -154,6 +130,8 @@ export function deployPatrol(c,[i,index,dx,dz,id]){
   const f=c.foes[i],p=c.platforms[index]
   Object.assign(f,{p,dx,dz,x:p.x+dx,y:p.y,z:p.z+dz,generation:id,dead:false,hp:f.max,
     cool:1.6,charge:0,cycle:0,flash:0,closed:false,lastBeat:0})
+  // Fresh soldiers come looking for whoever thinned out their squad.
+  if(f.soldier)brief(f,true)
 }
 // Patrol respawns: none for the first 25 seconds, then one at a time with a
 // 16-second gap solo. More players and a higher threat tier shorten the gap,
@@ -179,6 +157,8 @@ export function reinforce(c,time,team){
     const i=c.foes.indexOf(options[(c.deployments||0)%options.length])
     const dx=c.operation?0:(i%2?1:-1)*(p.end?4.4:Math.min(1.4,p.w/2-.9)),dz=p.end?-2:0
     if(team.some(pos=>Math.hypot(pos.x-p.x-dx,pos.z-p.z-dz)<6))continue
+    // Soldiers arrive out of sight, never out of thin air in front of you.
+    if(c.operation&&team.some(pos=>!blocked(c,{x:pos.x,y:(pos.y||0)+1.95,z:pos.z},{x:p.x,y:1.5,z:p.z})))continue
     const data=[i,p.i,dx,dz,(c.foes[i].generation||0)+1]
     deployPatrol(c,data)
     c.deployments=(c.deployments||0)+1
