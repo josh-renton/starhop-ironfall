@@ -56,7 +56,7 @@ const scores = [
     root: 64, scale: minor, tempo: 96, swing: .5, chords: '1161146111641651',
     lead: dirge, bass: '1....5..', drums: 'T.......'
   },
-  { // Clock · machinery ticking under a phrygian call
+  { // Clock · machinery turning under a phrygian call
     root: 60, scale: phrygian, tempo: 120, swing: .5, chords: '1121162111216521',
     lead: call, bass: '1.5.1.5.', drums: 'k.s.k.s.'
   },
@@ -174,7 +174,9 @@ export function createAudio() {
   // Filtered noise: bandpass by default, or highpass/lowpass for cracks and rumble.
   function puff(t, f, length, gain, bus = effects, to = f, attack = .002, type = 'bandpass', q = .86) {
     const src = ctx.createBufferSource(), band = ctx.createBiquadFilter()
+    // Looped, so a long swell isn't cut off when the one-second clip runs out.
     src.buffer = noise
+    src.loop = true
     src.playbackRate.value = .91 + .18 * Math.random()
     band.type = type
     band.frequency.setValueAtTime(f, t)
@@ -182,6 +184,63 @@ export function createAudio() {
     band.Q.value = q
     src.connect(band)
     envelope(src, band, bus, t, length, gain, attack)
+  }
+
+  // One human breath, in or out: rushing air shaped by a throat and mouth. The
+  // resonances stay put, as they do in a real mouth; sliding them sounds like
+  // a broom. Air flow wavers, breaths in build and stop short, and breaths out
+  // start with a push and die away. voiced adds a trace of throat to a hard one.
+  function breath(t, out, length, gain, open, voiced = 0) {
+    const src = ctx.createBufferSource(), flow = ctx.createGain(), curve = new Float32Array(72)
+    src.buffer = noise
+    src.loop = true
+    let waver = 0
+    for (let i = 0; i < curve.length; i++) {
+      const x = i / (curve.length - 1)
+      waver += (Math.random() * 2 - 1 - waver) * .45
+      const shape = out
+        ? Math.min(1, x / .09) * Math.exp(-2.5 * x) * Math.min(1, (1 - x) / .3)
+        : (.25 + .75 * x) * Math.min(1, x / .2) * Math.min(1, (1 - x) / .16)
+      curve[i] = gain * shape * (1 + .3 * waver)
+    }
+    curve[0] = curve[curve.length - 1] = 0
+    flow.gain.setValueAtTime(0, 0)
+    flow.gain.setValueCurveAtTime(curve, t, length)
+    flow.connect(effects)
+    // Throat and mouth: an open "hah" going out, a tighter "hih" coming in.
+    // Through the nose at rest, the upper resonances fade.
+    const size = .96 + .08 * Math.random()
+    const mouth = out
+      ? [[260, 1.2, .5], [690, 4, 1], [1180, 5, .8 * open + .15], [2550, 6, .5 * open], [3500, 5, .22 * open]]
+      : [[420, 3, .45], [1050, 4, .55], [1750, 5, .9 * open + .1], [2700, 6, .65 * open], [3900, 4, .3 * open]]
+    const into = ctx.createGain()
+    src.connect(into)
+    for (const [f, q, level] of mouth) {
+      const band = ctx.createBiquadFilter(), part = ctx.createGain()
+      band.type = 'bandpass'
+      band.frequency.value = f * size
+      band.Q.value = q
+      // Narrow bands let less noise through, so even them out.
+      part.gain.value = level * Math.sqrt(q * 1200 / f)
+      into.connect(band).connect(part).connect(flow)
+    }
+    const sources = [src]
+    if (voiced > 0) {
+      const cords = ctx.createOscillator(), level = ctx.createGain(), pitch = 118 + 14 * Math.random()
+      cords.type = 'sawtooth'
+      cords.frequency.setValueAtTime(pitch, t)
+      cords.frequency.linearRampToValueAtTime(pitch * .74, t + length)
+      level.gain.setValueAtTime(voiced, t)
+      level.gain.linearRampToValueAtTime(0, t + length * .55)
+      cords.connect(level).connect(into)
+      sources.push(cords)
+    }
+    for (const s of sources) {
+      s.onended = () => voices.delete(s)
+      voices.add(s)
+      s.start(t, ...(s === src ? [Math.random()] : []))
+      s.stop(t + length + .01)
+    }
   }
 
   // A brass-like voice: a sawtooth whose filter opens on the attack.
@@ -284,8 +343,6 @@ export function createAudio() {
       if (soft) horn(t + beat * 1.5, f * 1.002, beat * 1.2, .008, left, 0, .1, 2.5)
     }
     if (drums[i] !== '.') drum(drums[i], t, soft ? .8 : 1, i % 4 < 2 ? left : right)
-    // Closed, metallic ticks between the drums.
-    if (!soft && i % 2) puff(t, 7200, .04, i === 7 ? .012 : .008, right, 7200, .001, 'highpass', .7)
     // A snare roll leading into each four-bar phrase.
     if (!soft && bar % 4 === 3 && i >= 4) {
       for (let j = 0; j < 2; j++) puff(t + j * beat * .25, 2000, .09, .014 + .006 * (i - 4), left, 1300, .001, 'bandpass', .6)
@@ -297,9 +354,8 @@ export function createAudio() {
         if (i === 0 && bar % 2 === 0) puff(t, 900, beat * 6, .028, right, 2400, beat * 2)
         break
       case 4:
-        // Escapement and machinery.
-        puff(t, i % 2 ? 4300 : 3100, .035, .02, i % 2 ? left : right, 4300, .001, 'bandpass', 4)
-        if (i === 7) tone(t + beat * .26, 1650, .05, .01, 'square', 1200, left)
+        // Heavy machinery turning over, far below.
+        if (i % 4 === 0) puff(t, 130, beat * 1.7, .05, i ? left : right, 85, beat * .5, 'lowpass', .8)
         break
       case 5:
         // Storm swells.
@@ -411,7 +467,8 @@ export function createAudio() {
   }
 
   // amount: how strong the sound is, for the few that vary (breathing).
-  function play(name, amount = 1) {
+  // period: seconds until the next one is due.
+  function play(name, amount = 1, period = 1) {
     if (!ctx || muted || paused) return
     const t = ctx.currentTime + .004
     const elapsed = t - (last.get(name) ?? -Infinity)
@@ -650,18 +707,18 @@ export function createAudio() {
         tone(t, 240 * pitch, .07, .12, 'triangle', 90)
         break
       case 'breath': {
-        // Your own breath: air drawn in, then let go. Harder work makes it
-        // quicker, louder and rougher, with a little voice at the end.
-        const length = 1.15 - .77 * Math.sqrt(amount), gain = .014 + .085 * amount
-        puff(t, 1150 * pitch, length * .85, gain * .7, effects, 1900 * pitch, length * .4, 'bandpass', 1.5)
-        puff(t + length, 1000 * pitch, length, gain, effects, 430, length * .16, 'bandpass', 1.1)
-        if (amount > .6) tone(t + length, 135 * pitch, length * .7, (amount - .6) * .05, 'sawtooth', 96, effects, 0, .05)
+        // Your own breath. At rest it is slow, soft and through the nose. Effort
+        // opens the mouth, and by the end of a sprint you are panting out loud.
+        const pace = period * (.94 + .1 * Math.random()), open = Math.min(1, .12 + 1.25 * amount)
+        const gain = (.016 + .042 * amount) * (.9 + .2 * Math.random())
+        breath(t, false, pace * .37, gain * .75, open)
+        breath(t + pace * .42, true, pace * .5, gain, open, Math.max(0, amount - .5) * .5)
         break
       }
       case 'winded':
-        // Out of breath: two ragged exhales.
-        puff(t, 900, .36, .19, effects, 500, .06, 'bandpass', 1.2)
-        puff(t + .45, 800, .4, .16, effects, 450, .06, 'bandpass', 1.2)
+        // Out of breath: one big gulp of air, then a groaning push out.
+        breath(t, false, .42, .048, 1)
+        breath(t + .46, true, .58, .062, 1, .35)
         break
       case 'flesh':
         // A round into a zombie: a wet slap with a dull thud under it.

@@ -809,9 +809,10 @@ export class Game {
   breathe(run,dt){
     const spent=1-this.stamina,goal=this.winded?1:run?.45+.55*spent:.7*spent
     this.effort=approach(this.effort,goal,dt*(goal>this.effort?1.1:.35))
-    this.breath+=dt/(BREATH.rest+(BREATH.spent-BREATH.rest)*Math.sqrt(this.effort))
+    const period=BREATH.rest+(BREATH.spent-BREATH.rest)*Math.sqrt(this.effort)
+    this.breath+=dt/period
     if(this.breath<1)return
-    this.breath-=1;this.sound.play('breath',this.effort)
+    this.breath-=1;this.sound.play('breath',this.effort,period)
   }
   // Zombies: a fresh life gets a few seconds to look around. Firing ends it.
   // The guards on a ground mission. Solo thinks for them here; online the host
@@ -870,7 +871,7 @@ export class Game {
     const run=want&&!this.winded
     if(run){
       this.rested=0;this.stamina=Math.max(0,this.stamina-dt/STAMINA.time)
-      if(!this.stamina){this.winded=true;this.dashing=false;this.breath=0;this.sound.play('winded')}
+      if(!this.stamina){this.winded=true;this.dashing=false;this.breath=-.25;this.sound.play('winded')}
     }else if((this.rested+=dt)>=STAMINA.delay)this.stamina=Math.min(1,this.stamina+dt/STAMINA.refill)
     this.sprint=approach(this.sprint,+run,dt*6)
     this.breathe(run,dt)
