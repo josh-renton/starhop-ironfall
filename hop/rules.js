@@ -8,7 +8,7 @@ export const downTime=mode=>DOWN_TIME[mode]??DOWN_TIME.course
 // How long the last life lost stays on screen before the game moves on.
 export const OUT_HOLD=2.4
 export const MODES={coop:'Co-op',race:'Race',battle:'Battle',zombies:'Zombies'}
-export const VERSION=16
+export const VERSION=17
 export const arenaTheme=7
 export const padX=1.78,padZ=.65,padRadius=1.15
 export function onPad(pos,p,side){

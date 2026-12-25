@@ -84,7 +84,8 @@ function load(index,autostart=false,bossOnly=false,mode='solo',players=1,side=1,
   label('location',game.course.map?arenas[game.course.map].name:game.battle?'The Crucible':bossOnly?'Boss Rush':courses[index].name)
   label('level',game.zombies?'WAVE 1':game.battle?'FFA':courseNumber(index)+(game.tier?'  ·  THREAT '+(game.tier+1):''))
   $('hud').classList.toggle('battle',game.battle)
-  $('radar').hidden=!game.course.operation
+  $('radar').hidden=!game.course.operation&&!game.zombies
+  $('hud').classList.toggle('mapped',!$('radar').hidden);$('hud').classList.toggle('yard',game.zombies)
   $('track').hidden=bossOnly||game.battle||game.zombies
   $('score').hidden=bossOnly||game.battle
   $('loot').hidden=bossOnly||game.battle||game.zombies
@@ -189,7 +190,7 @@ function help(){
     ${game.course.operation?'<p>Follow the gold marker to each officer. Head to the gate once the officer falls. In Co-op, hold separate pads together and take turns shooting shield nodes. Each elimination returns three rifle rounds.</p>':game.flat?'<p>Jump onto cover or sprint around it. Look for weapons and armor on the marked pads.</p>':`<p>${game.battle?'In the Crucible, use the cover and spring islands to flank your rivals. Up to four fight at once; the last soldier standing wins.':'Kill each keeper marked with a gold key to unlock its checkpoint.'}</p>
     ${game.coop?'<p>Stand on both pads together. Shoot your partner to heal one heart every five seconds. Take turns breaking shield crystals. Everyone must reach extraction.</p>':''}
     <p>Jump again in midair for extra distance. Red springs launch you automatically. The teal gate restores your hearts and saves your place for this run.</p>
-    <p>Hold fire to keep shooting. Shoot down enemy projectiles before they hit you. Hit a supply crate for three scrap and a heart. Chain three kills for six seconds of Adrenaline: rapid fire with no reloads.</p>
+    <p>Hold fire to keep shooting. Shoot down enemy projectiles before they hit you. Hit a supply crate for three scrap and a heart. Chain three kills for six seconds of Adrenaline: an instant reload, rapid fire and quicker reloads.</p>
     <p>Grab gear on the course. An Armor Plate blocks ${SHIELD} hits. The Breacher hits hard up close. The Arc Lance pierces bunkers and shades. The Rocket Launcher deals splash damage. Fire one at your feet to rocket-jump. Losing a life drops your gear, but the pickups return.</p>
     <p>Hit targets to lift barriers. Cross timed traps on green and keep moving across orange tiles. Bosses have three phases. Shoot the blue crystals to break their shield.</p>`}
     <button class="gold" data-act="back">Back</button>`)
@@ -324,7 +325,7 @@ function arsenal(g){
 }
 const drawRadar=radar($('plan'),$('objective'))
 function hud(g){
-  if(g.course.operation)drawRadar(g)
+  if(g.course.operation||g.zombies)drawRadar(g)
   const {time,course,shot,aim,boss,won}=g
   for(let i=0;i<3;i++)$('hp').children[i].classList.toggle('empty',i>=g.heart)
   label('stocks',g.lives===1?'1 LIFE':g.lives+' LIVES')

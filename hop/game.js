@@ -161,6 +161,11 @@ export class Game {
     if(this.delay||this.won)return
     this.jumpBuffer=.155
   }
+  // Fill the rifle's magazine from the reserve.
+  topUp(){
+    const take=Math.min(CAPACITY-this.ammo,this.reserve)
+    this.ammo+=take;this.reserve-=take
+  }
   refill(manual=false){
     if(this.won||this.weapon||this.reload||this.delay||this.ammo===CAPACITY)return
     if(!this.reserve){
@@ -353,7 +358,9 @@ export class Game {
     if(f===this.boss)this.view.spray(f.x,f.y+f.r,f.z,96,undefined,1.6)
     this.wound(f,true)
     if(this.chain===3&&f!==this.boss){
-      this.rush=6;this.reload=0;this.ammo=CAPACITY
+      // Adrenaline: rapid fire and quick reloads, starting with an instant one.
+      // It makes you faster, but every round still comes out of what you carry.
+      this.rush=6;this.reload=0;this.topUp()
       this.sound.play('bonus');this.event('notice','Adrenaline!',1.15)
     }
     if(f===this.boss){
@@ -465,11 +472,11 @@ export class Game {
         this.sound.play('empty')
         this.refill(true);return
       }
-      if(!this.rush)this.ammo--
+      this.ammo--
       this.cool=this.rush?.094:.142
     }else{
       if(!this.stock[w.id]){this.select(0);return}
-      if(!this.rush)this.stock[w.id]--
+      this.stock[w.id]--
       this.cool=w.cool*(this.rush?.7:1)
     }
     this.shot=1;this.fireBuffer=false
@@ -1038,11 +1045,8 @@ export class Game {
     this.resupply(dt)
     this.shieldFlash=Math.max(0,this.shieldFlash-dt*2.4);this.bash=Math.max(0,(this.bash||0)-dt/.32)
     if(this.reload>0){
-      this.reload=Math.max(0,this.reload-dt/1.05)
-      if(!this.reload){
-        const take=Math.min(CAPACITY-this.ammo,this.reserve)
-        this.ammo+=take;this.reserve-=take
-      }
+      this.reload=Math.max(0,this.reload-dt/1.05*(this.rush?2:1))
+      if(!this.reload)this.topUp()
     }
     if(this.weapon&&!this.stock[WEAPONS[this.weapon].id]&&this.cool<=0){
       this.event('notice',WEAPONS[this.weapon].short+' empty',.8);this.select(0)

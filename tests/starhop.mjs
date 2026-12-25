@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import {Game, CAPACITY, RESERVE, RESERVE_MAX, SCRAP_ROUNDS, SCRAP_EVERY, PUNCH, DROP, headshot, headPower, STAMINA, BREATH} from '../hop/game.js'
-import {SAFE, advance as horde} from '../hop/survival.js'
+import {SAFE, advance as horde, cache, swarmFrame, syncSwarm} from '../hop/survival.js'
 import {createRoom} from '../hop/online/room.mjs'
 import {courses, platformCount, generate} from '../hop/levels.js'
 import {WEAPONS, SHIELD, RESPAWN} from '../hop/arsenal.js'
 import {strike} from '../hop/duel.js'
-import {PATROL} from '../hop/creatures.js'
 
 // Use the real simulation with a fixed clock. Only rendering, sound and
 // notifications are replaced. The driver uses the same controls as a player.
@@ -36,6 +35,8 @@ function lookAt(x, y, z) {
   game.look(game.yaw - Math.atan2(-dx, -dz), game.pitch - pitch - game.tilt)
 }
 
+// Seconds the driver spends on one target before moving on.
+let patience = 3.2
 function clearPath(platform) {
   const floor = game.ground
   if (!floor) return
@@ -45,8 +46,12 @@ function clearPath(platform) {
   if (platform.switch) targets.unshift(platform.switch)
   for (const f of targets) {
     game.down.aim = true
-    const budget = floor.crumble ? .58 : floor.gust || floor.belt ? .37 : 2.4
-    for (let i = 0; i < budget * hz && !f.dead && !f.gone; i++) {
+    const budget = floor.crumble ? .58 : floor.gust || floor.belt ? .37 : patience
+    // On steady ground, time spent changing magazines doesn't count as aiming.
+    const steady = !floor.crumble && !floor.gust && !floor.belt
+    let reloading = 0
+    for (let i = 0; i < budget * hz + reloading && !f.dead && !f.gone; i++) {
+      if (game.reload && steady && reloading < 1.2 * hz) reloading++
       game.down.fire = !f.closed
       if (floor.gust) game.keys.add(floor.gust > 0 ? 'KeyA' : 'KeyD')
       lookAt(f.x, f.y + (f.r ?? 0), f.z)
@@ -225,11 +230,7 @@ console.log('Passed automatic reload and checkpoint recovery')
 assert.equal(platformCount, 9)
 assert.equal(courses.length, 12)
 const islands = courses.slice(0, platformCount)
-// These full runs keep the original, denser patrol pacing: a heavier load for
-// the driver than the game now uses, and the one its routes were tuned against.
-// The game's own pacing is checked on its own further down.
-const pacing = {...PATROL}
-Object.assign(PATROL, {first: 14, gap: 8, perPlayer: 1, perTier: .35, least: 5, extra: 2})
+// Patrols return at the game's own pace.
 for (const [index, course] of islands.entries()) {
   start(index)
   for (const island of game.course.platforms.slice(1, course.path.length)) visit(island)
@@ -248,8 +249,6 @@ for (const [index, course] of islands.entries()) {
   assert.equal(events.filter(e => e === 'finish').length, 1)
   console.log(course.name, game.gems, 'crystals,', game.coins, 'coins,', game.pops, 'pops, defeated', game.boss.spec.name)
 }
-Object.assign(PATROL, pacing)
-
 // Rush retries start a fresh three-heart duel, with the clock still running.
 game.load(8,true)
 game.active = true
@@ -456,6 +455,36 @@ game.ammo = game.reserve = 0; game.drop = 0
 for (let i = 0; i < hz * (DROP + .5); i++) { game.iFrames = 9; frame() }
 assert.ok(game.ammo + game.reserve >= CAPACITY, 'ammo drop in a dry boss fight')
 console.log('Passed limited rifle ammo, refills, melee punch and arena ammo drops')
+{
+  // Adrenaline is about speed. It never adds rounds, and every shot still spends one.
+  game.load(0,false,'zombies',1,1,{map:1});game.active=true
+  const c=game.course,h=c.horde
+  h.left=0;h.wait=1e9;h.rest=true;game.iFrames=1e9
+  const total=()=>game.ammo+game.reserve
+  const kill=()=>{
+    const f=c.foes.find(f=>f.type===0);Object.assign(f,{hp:1,dead:false,generation:f.generation+1,x:20,y:0,z:-25});game.damage(f)
+  }
+  game.ammo=4;game.reserve=30;game.chain=0;game.chainTimer=0
+  kill();kill();assert.equal(game.rush,0)
+  kill()
+  assert.ok(game.rush>5.9,'three quick kills start Adrenaline')
+  assert.deepEqual([game.ammo,total()],[CAPACITY,34+9],'an instant reload from the reserve, plus three rounds a kill')
+  const before=total();game.yaw=Math.PI
+  game.down.fire=true
+  let shots=0,last=game.ammo,time=0
+  while(game.ammo&&time<4){frame();time+=1/hz;if(game.ammo<last)shots++;last=game.ammo;assert.ok(game.ammo<=CAPACITY)}
+  game.down.fire=false
+  assert.equal(shots,CAPACITY,'the magazine empties one round at a time')
+  assert.equal(total(),before-CAPACITY)
+  assert.ok(time<18*.142-.3,'and faster than usual: '+time.toFixed(2)+'s')
+  let wait=0;while(!game.ammo&&wait<2){frame();wait+=1/hz}
+  assert.ok(game.rush>0&&wait<.65,'reloads at twice the speed: '+wait.toFixed(2)+'s')
+  assert.equal(total(),before-CAPACITY)
+  game.stock.lance=5;game.select(2);for(let i=0;i<hz&&game.swap;i++)frame()
+  game.rush=3;game.down.fire=true;for(let i=0;i<hz&&game.stock.lance===5;i++)frame();game.down.fire=false
+  assert.equal(game.stock.lance,4,'special weapons spend their ammo too')
+  console.log('Passed Adrenaline: faster shots and reloads, no free ammo')
+}
 
 // A campaign run on random maps: every course reshaped by its own seed, the
 // threat tier rising and the loadout carried from course to course.
@@ -479,12 +508,14 @@ const moved = [5, 6, 7, 8, 9, 10].filter(seed => {
 assert.ok(moved >= 4, 'crystals usually move to new spots')
 const tough = generate(4, 1, 'solo', {tier: 5})
 assert.ok(tough.boss.max > generate(4).boss.max, 'threat raises boss health')
+// These routes were timed with a shorter look at each target.
+patience = 2.4
 for (const seed of [31337, 8086, 2718]) {
   let carry = null
   for (const [index, course] of islands.entries()) {
-    start(index, {seed: seed + index, tier: index, carry})
     // This run checks the reshaped maps can be crossed and finished; the bot's
     // dodging is not under test, so only falls count against it.
+    start(index, {seed: seed + index, tier: index, carry})
     game.hurt = () => false
     if (carry) assert.equal(game.stock.rocket, carry.stock.rocket, 'loadout carried')
     for (const island of game.course.platforms.slice(1, course.path.length)) visit(island)
@@ -658,6 +689,42 @@ for(const map of [1,2]){
   assert.equal(game.shield,SHIELD)
   assert.ok(game.stock.rocket>0||game.stock.lance>0)
   console.log('Passed zombie airdrops: wave grade, parachute fall and crate rewards')
+}
+{
+  // Crates nobody opens stay for good. Ten gold drops leave thirty on the ground,
+  // each where it landed, and a late joiner sees every one of them.
+  for(const map of [1,2]){
+    const c=generate(0,2,'zombies',{map}),h=c.horde,team=[{id:0,x:0,y:0,z:16}],landed=new Map()
+    const waiting=()=>c.items.filter(a=>a.drop&&!a.got)
+    for(let n=1;n<=10;n++){
+      h.left=0;h.rest=false;h.clock=1;h.touches=0;h.wait=0
+      for(const f of c.foes){f.hp=0;f.dead=true}
+      horde(c,1/30,team)
+      assert.equal(h.dropped,3)
+      if(n===4)cache(c,{x:3,y:0,z:3},{scatter:4})
+      for(let i=0;i<8*30;i++){h.wait=9;horde(c,1/30,team)}
+      assert.equal(waiting().length,3*n+(n>=4?1:0),'drop '+n+' keeps every earlier crate')
+      for(const a of waiting()){
+        const was=landed.get(a.serial),now=[a.kind,a.amount,a.dx,a.dz]
+        if(was)assert.deepEqual(now,was,'an old crate stays put')
+        else{
+          assert.ok(!c.platforms.some(q=>q.cover&&Math.abs(q.x-a.dx)<q.w/2+1&&Math.abs(q.z-a.dz)<q.l/2+1)||a.cache)
+          for(const b of waiting())if(b!==a&&!b.cache&&!a.cache)assert.ok(Math.hypot(a.dx-b.dx,a.dz-b.dz)>1.9,'crates never overlap')
+          landed.set(a.serial,now)
+        }
+      }
+    }
+    // An opened crate's place is reused, without touching the others.
+    const total=c.items.length,opened=waiting()[5]
+    opened.got=true
+    cache(c,{x:-3,y:0,z:-3},{lance:9})
+    assert.equal(c.items.length,total,'an opened crate is reused')
+    assert.equal(waiting().length,31)
+    const late=generate(0,2,'zombies',{map})
+    syncSwarm(late,JSON.parse(JSON.stringify(swarmFrame(c))))
+    assert.deepEqual(late.items.filter(a=>!a.got).map(a=>[a.serial,a.kind]),waiting().map(a=>[a.serial,a.kind]))
+  }
+  console.log('Passed permanent crates: ten uncollected airdrops, dropped weapons and late joiners')
 }
 {
   // Dying leaves your special weapons in a crate where you fell, up on a block

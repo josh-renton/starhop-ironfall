@@ -344,19 +344,28 @@ input{accent-color:var(--gold)}
   .sectors{grid-template-columns:1fr}
 }
 
-#radar{position:absolute;right:var(--pad);top:calc(var(--top) + 5.9rem);width:12.5rem;border:1px solid #dad7c76b;box-shadow:0 .13rem .4rem #0006}
+#hud{--map:12.5rem;--mapTop:5.9rem;--mapTall:.75}
+#hud.yard{--map:11rem;--mapTall:1.2}
+#radar{position:absolute;right:var(--pad);top:calc(var(--top) + var(--mapTop));width:var(--map);border:1px solid #dad7c76b;box-shadow:0 .13rem .4rem #0006}
 #plan{width:100%;display:block}
 #objective{font-size:1.06rem;background:#161917ed;border-top:1px solid #e7b75180;padding:.48rem .2rem .4rem;text-align:center;color:#ffcb59;text-transform:uppercase;white-space:nowrap}
 .courseBtn.groundMission{filter:none;border-top:2px solid #dfa74a}
 .courseBtn.groundMission .subtitle{white-space:normal;max-width:67%}
 .courseBtn.groundMission .difficulty{color:#fff0cf;letter-spacing:.04em;text-transform:uppercase}
 @media(max-width:680px),(max-height:520px){
-  #radar{width:9.3rem;top:calc(var(--top) + 5.3rem)}
+  #hud{--map:9.3rem;--mapTop:5.3rem}#hud.yard{--map:8.4rem}#hud.yard #objective{white-space:normal}
   #objective{font-size:.86rem}
 }
 @media(max-width:480px){
-  #radar{width:8rem;top:calc(var(--top) + 5rem)}
+  #hud{--map:8rem;--mapTop:5rem}#hud.yard{--map:7.4rem}
   #objective{font-size:.8rem;white-space:normal}
+}
+/* Timers sit beside the minimap, or below it on a phone held upright. */
+#hud.mapped #safe,#hud.mapped #rush{position:absolute;margin:0;white-space:nowrap;top:var(--mapTop);right:calc(var(--map) + .8rem)}
+#hud.mapped #rush:not([hidden])+#safe{top:calc(var(--mapTop) + 1.9rem)}
+@media(max-width:590px) and (orientation:portrait){
+  #hud.mapped #safe,#hud.mapped #rush{right:0;top:calc(var(--mapTop) + var(--map)*var(--mapTall) + 3.2rem)}
+  #hud.mapped #rush:not([hidden])+#safe{top:calc(var(--mapTop) + var(--map)*var(--mapTall) + 5.1rem)}
 }
 .groundMission.courseBtn img,.groundMission.courseBtn:hover img{width:100%;height:100%;object-fit:cover;inset:0;transform:none;filter:none}
 .groundMission.courseBtn:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#080e16ed,#12192291 49%,transparent 92%)}

@@ -85,8 +85,13 @@ export class Screen {
       if(p.spring)this.pads.push(add(p.mesh,spring(),0,0,-.95))
       if(p.check||(p.end&&!game.bossOnly))add(p.mesh,arch(!!p.end),0,0,p.end?game.course.goal.z-p.z:-2.53)
     }
+    // Zombies can call in more crates than the yard started with.
+    this.addCrate=a=>{
+      a.mesh=add(scene,airdrop(),a.p.x+a.dx,a.p.y+a.h,a.p.z+a.dz);a.sh=shade(.66);gritScene(a.mesh)
+    }
     for(const a of items) {
-      a.mesh=add(scene,a.drop?airdrop():a.type==='coin'?coin():a.type==='gem'?gem():pickup(a.type),a.p.x+a.dx,a.p.y+a.h,a.p.z+a.dz)
+      if(a.drop){this.addCrate(a);continue}
+      a.mesh=add(scene,a.type==='coin'?coin():a.type==='gem'?gem():pickup(a.type),a.p.x+a.dx,a.p.y+a.h,a.p.z+a.dz)
       if(Math.abs(a.dz)<a.p.l/2) a.sh=shade(.66)
     }
     for(const a of blocks)a.mesh=add(scene,a.lock?lockModel(a.p.w):a.prize?bonus():makeBrick(),a.x,a.y,a.z)
@@ -227,8 +232,9 @@ export class Screen {
     }
     const nearby=a=>Math.abs(a.z-pos.z)<54
     course.items.forEach((a,i)=>{
+      if(!a.mesh)this.addCrate(a)
       const m=a.mesh,p=a.p
-      m.visible=!a.got&&!a.pending&&!p.sunk&&nearby(m.position)
+      m.visible=!a.got&&!a.pending&&!p.sunk&&(a.drop||nearby(m.position))
       if(a.sh){
         a.sh.visible=m.visible;a.sh.position.set(p.x+a.dx,p.y+.013,p.z+a.dz)
       }

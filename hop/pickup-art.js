@@ -1,5 +1,6 @@
 // Floating power-ups. Each sits above a glowing ring in its weapon colour.
 import * as T from 'three'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {piece,toy,transform} from './toys.js'
 import {WEAPONS,weaponIndex} from './arsenal.js'
 
@@ -87,7 +88,9 @@ export function rocketModel(){
 // An airdrop crate under a parachute. The emblem panels change colour with
 // what is inside: red cross for health, brass for ammo, cyan for armor and
 // the weapon's own colour for a weapon crate.
+export const crateTint=name=>CRATE_TINT[name]??WEAPONS[weaponIndex[name]]?.color??0xffffff
 const CRATE_TINT={health:0xd8262e,ammo:0xd9a227,armor:0x3fd8e0,cache:0xff7a1a}
+let signs
 export function airdrop(){
   const box=piece('airdrop-crate',p=>{
     p.box(0x5b4a32,0,0,0,.95,.8,.95,.04)
@@ -97,41 +100,36 @@ export function airdrop(){
   })
   const emblem=new T.MeshStandardMaterial({color:0xd8262e,emissive:0xd8262e,emissiveIntensity:.35,roughness:.6})
   const white=new T.MeshStandardMaterial({color:0xf2eee2,roughness:.7})
-  const panels=new T.Group()
-  for(let i=0;i<4;i++){
-    const side=new T.Group()
-    const plate=new T.Mesh(new T.PlaneGeometry(.5,.5),white)
-    const bar=new T.Mesh(new T.PlaneGeometry(.36,.11),emblem),post=new T.Mesh(new T.PlaneGeometry(.11,.36),emblem)
-    bar.position.z=post.position.z=.002
-    side.add(plate,bar,post)
-    side.position.set(Math.sin(i*PI/2)*.481,0,Math.cos(i*PI/2)*.481)
-    side.rotation.y=i*PI/2
-    panels.add(side)
-  }
+  // The same mark on all four sides, merged so a yard full of crates stays cheap.
+  signs??=[[.5,.5,.481],[.36,.11,.483],[.11,.36,.483],[.47,.11,.483]].map(([w,h,out])=>
+    mergeGeometries([0,1,2,3].map(i=>new T.PlaneGeometry(w,h).translate(0,0,out).rotateY(i*PI/2))))
+  const panels=new T.Group(),[plate,bar,post,stripe]=signs.map((geometry,i)=>new T.Mesh(geometry,i?emblem:white))
+  panels.add(plate,bar,post,stripe)
   // The canopy: an olive dome on shroud lines, lit from inside so it reads against the sky.
   const chute=new T.Group()
   const canopy=new T.Mesh(new T.SphereGeometry(1.5,16,8,0,PI*2,0,PI*.42),
     new T.MeshStandardMaterial({color:0x6d7a4a,roughness:.85,side:T.DoubleSide,emissive:0x2a3018}))
   canopy.position.y=2.6;canopy.scale.y=.75
   chute.add(canopy)
-  const cord=new T.MeshBasicMaterial({color:0x2a2a22})
+  const cords=[]
   for(let i=0;i<6;i++){
-    const a=i*PI/3,line=new T.Mesh(new T.CylinderGeometry(.012,.012,2.5,4),cord)
+    const a=i*PI/3,line=new T.Object3D()
     const top=new T.Vector3(Math.cos(a)*1.35,2.05,Math.sin(a)*1.35),bottom=new T.Vector3(Math.cos(a)*.35,.42,Math.sin(a)*.35)
     line.position.copy(top).add(bottom).multiplyScalar(.5)
     line.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),top.clone().sub(bottom).normalize())
-    chute.add(line)
+    line.updateMatrix();cords.push(new T.CylinderGeometry(.012,.012,2.5,4).applyMatrix4(line.matrix))
   }
+  chute.add(new T.Mesh(mergeGeometries(cords),new T.MeshBasicMaterial({color:0x2a2a22})))
   // A beacon on top so a grounded crate is easy to spot across the yard.
   const beacon=new T.Mesh(new T.SphereGeometry(.09,8,6),new T.MeshBasicMaterial({color:0xff5030,toneMapped:false}))
   beacon.position.y=.5
   const crate=toy(box,panels,chute,beacon)
   crate.userData={chute,beacon,emblem,
     kind(name){
-      const color=CRATE_TINT[name]??WEAPONS[weaponIndex[name]]?.color??0xffffff
+      const color=crateTint(name)
       emblem.color.set(color);emblem.emissive.set(color)
       // Only the health crate keeps the cross; the others show a solid stripe.
-      for(const side of panels.children){side.children[2].visible=name==='health';side.children[1].scale.x=name==='health'?1:1.3}
+      bar.visible=post.visible=name==='health';stripe.visible=name!=='health'
     }}
   return crate
 }
