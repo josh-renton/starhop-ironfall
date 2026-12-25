@@ -121,6 +121,8 @@ function spare(c){
 }
 const DROP_HEIGHT=24,FALL_SPEED=4.2
 export const CRATES=['','health','ammo','armor','scatter','lance','rocket','cache']
+// Nobody on full hearts uses up a health crate: it waits until someone is hurt.
+export const unneeded=(a,heart)=>!!a.drop&&CRATES[a.kind]==='health'&&heart>=3
 // A fallen player's weapons are packed into one number: shotgun, lance, rocket.
 export const SPECIALS=['scatter','lance','rocket']
 export const packStock=stock=>SPECIALS.reduce((n,w,i)=>n+Math.max(0,Math.min(99,stock?.[w]|0))*100**i,0)

@@ -1,6 +1,6 @@
 import {Vector3,Ray,Sphere,Euler,MathUtils} from 'three'
 import {solidHit,blocked} from './solids.js'
-import {advance,deployment,cache,unpackStock,CRATES,GRADES,ZOMBIES,ZOMBIE_SCALE,BOSS,bossWave,detonate,ageOf,SPIT,BLAST,SAFE} from './survival.js'
+import {advance,deployment,cache,unpackStock,unneeded,CRATES,GRADES,ZOMBIES,ZOMBIE_SCALE,BOSS,bossWave,detonate,ageOf,SPIT,BLAST,SAFE} from './survival.js'
 import {creaturePose,creatureAttack,reinforce} from './creatures.js'
 import {advanceGuards} from './guards.js'
 import {HORROR} from './sound.js'
@@ -986,6 +986,11 @@ export class Game {
       const ax=a.p.x+a.dx,ay=a.p.y+a.h,az=a.p.z+a.dz
       if(Math.hypot(ax-p.x,az-p.z)>radius||p.y>ay+1.3||p.y+2.35<ay)continue
       if(c.operation&&blocked(c,{x:p.x,y:p.y+1,z:p.z},{x:ax,y:ay,z:az}))continue
+      if(unneeded(a,this.heart)){
+        // Say why once each time you step up to it.
+        if(!(this.time-a.passed<1))this.event('notice','Hearts full  ·  health crate saved for later',1.4)
+        a.passed=this.time;continue
+      }
       // In Wi-Fi play the host decides who reached a shared pickup first.
       if(this.net){a.pending=this.time;this.net.item(a);continue}
       this.take(a)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {Game, CAPACITY, RESERVE, RESERVE_MAX, SCRAP_ROUNDS, SCRAP_EVERY, PUNCH, DROP, headshot, headPower, STAMINA, BREATH} from '../hop/game.js'
-import {SAFE, advance as horde, cache, swarmFrame, syncSwarm} from '../hop/survival.js'
+import {SAFE, CRATES, advance as horde, cache, swarmFrame, syncSwarm} from '../hop/survival.js'
 import {createRoom} from '../hop/online/room.mjs'
 import {courses, platformCount, generate} from '../hop/levels.js'
 import {WEAPONS, SHIELD, RESPAWN} from '../hop/arsenal.js'
@@ -689,6 +689,26 @@ for(const map of [1,2]){
   assert.equal(game.shield,SHIELD)
   assert.ok(game.stock.rocket>0||game.stock.lance>0)
   console.log('Passed zombie airdrops: wave grade, parachute fall and crate rewards')
+}
+{
+  // A health crate is only used up by someone who is hurt. Everything else opens as usual.
+  game.load(0,false,'zombies',1,1,{map:1});game.active=true
+  const c=game.course,h=c.horde,said=[],event=game.event
+  h.left=0;h.wait=1e9;h.rest=true;game.iFrames=1e9
+  game.event=(name,...rest)=>{if(name==='notice')said.push(rest[0]);event(name,...rest)}
+  const put=(kind,amount,x,z)=>Object.assign(c.items.find(a=>a.drop&&a.got),{kind:CRATES.indexOf(kind),amount,dx:x,dz:z,h:1.05,floor:1.05,got:false,serial:++h.drops})
+  const stand=a=>{game.pos.set(a.dx,0,a.dz);game.vel.set(0,0,0);frame()}
+  const small=put('health',1,-3,16),big=put('health',3,3,16),ammo=put('ammo',24,0,12)
+  for(let i=0;i<3*hz;i++)stand(small)
+  assert.ok(!small.got,'full hearts leave the crate alone')
+  assert.equal(said.filter(t=>/Hearts full/.test(t)).length,1,'and it says why, once')
+  stand(ammo);assert.ok(ammo.got,'other crates still open at full hearts')
+  game.heart=2;stand(small)
+  assert.ok(small.got&&game.heart===3,'one lost heart is enough to use it')
+  stand(big);assert.ok(!big.got,'the next one waits again')
+  game.heart=1;stand(big);assert.ok(big.got&&game.heart===3)
+  game.event=event
+  console.log('Passed health crates: saved until someone is hurt')
 }
 {
   // Crates nobody opens stay for good. Ten gold drops leave thirty on the ground,

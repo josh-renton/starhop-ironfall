@@ -1,7 +1,7 @@
 // North stays at the top of the map. The gold marker follows the next
 // objective, including a gate another teammate has already unlocked.
 import {blocked} from './solids.js'
-import {CRATES,BOSS} from './survival.js'
+import {CRATES,BOSS,unneeded} from './survival.js'
 import {WEAPONS,weaponIndex} from './arsenal.js'
 import {crateTint} from './pickup-art.js'
 function objective(g){
@@ -39,10 +39,11 @@ function yard(ctx,caption,g){
   for(const b of c.platforms)if(b.cover){
     ctx.fillStyle=b.edge?'#c6c9bb':'#5b6b73';ctx.fillRect(b.x-b.w/2,b.z-b.l/2,b.w,b.l)
   }
+  // The caption leads to the nearest crate you can use, or failing that any crate.
   let near=null,gap=Infinity
   for(const a of c.items){
     if(!a.drop||a.got||a.pending)continue
-    const kind=CRATES[a.kind],d=Math.hypot(a.dx-g.pos.x,a.dz-g.pos.z)
+    const kind=CRATES[a.kind],d=Math.hypot(a.dx-g.pos.x,a.dz-g.pos.z)+(unneeded(a,g.heart)?1e3:0)
     if(d<gap){gap=d;near=[{x:a.dx,z:a.dz},crateName(kind)]}
     // White plates with the same mark as the crate itself, faint until they land.
     ctx.globalAlpha=a.h>a.floor+.5?.6:1
